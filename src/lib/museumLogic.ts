@@ -16,36 +16,56 @@ export const MUSEUM_BOUNDS = {
   blackRoomMaxZ: -23.8,
 };
 
+export const SHELF_COUNT = 13;
+export const MAX_BACKGROUND_MUSIC_VOLUME = 0.5;
+
+export function clampBackgroundMusicVolume(volume: number): number {
+  if (!Number.isFinite(volume)) return MAX_BACKGROUND_MUSIC_VOLUME;
+  return Math.max(0, Math.min(MAX_BACKGROUND_MUSIC_VOLUME, volume));
+}
+
 export interface ShelfSpatialAnchor {
   slotIndex: number;
-  zone: 'west-wall' | 'partition-a' | 'partition-b' | 'north-wall';
+  zone:
+    | 'west-wall'
+    | 'east-wall'
+    | 'partition-a'
+    | 'partition-b'
+    | 'partition-c'
+    | 'north-wall';
   x: number;
   z: number;
   facingY: number; // Rotation around Y so local +Z faces the viewer
 }
 
-// 10 curated museum stations matching the architectural gallery & center partitions
+// 13 curated museum stations matching the architectural gallery & center partitions
 export const SHELF_ANCHORS: ShelfSpatialAnchor[] = [
   // West Slate-Blue Wall (facing +X toward gallery)
   { slotIndex: 0, zone: 'west-wall', x: -8.78, z: 8.0, facingY: Math.PI / 2 },
   // Partition A West Face (facing -X toward west aisle)
-  { slotIndex: 1, zone: 'partition-a', x: -2.42, z: 2.2, facingY: -Math.PI / 2 },
+  { slotIndex: 1, zone: 'partition-a', x: -2.45, z: 2.2, facingY: -Math.PI / 2 },
   // West Slate-Blue Wall
   { slotIndex: 2, zone: 'west-wall', x: -8.78, z: 1.5, facingY: Math.PI / 2 },
   // Partition A East Face (facing +X toward main nave)
-  { slotIndex: 3, zone: 'partition-a', x: -1.98, z: 2.2, facingY: Math.PI / 2 },
+  { slotIndex: 3, zone: 'partition-a', x: -1.95, z: 2.2, facingY: Math.PI / 2 },
   // West Slate-Blue Wall
   { slotIndex: 4, zone: 'west-wall', x: -8.78, z: -5.5, facingY: Math.PI / 2 },
   // Partition B South Face (facing +Z toward approaching visitor)
-  { slotIndex: 5, zone: 'partition-b', x: 2.8, z: -8.18, facingY: 0 },
+  { slotIndex: 5, zone: 'partition-b', x: 2.8, z: -8.15, facingY: 0 },
   // West Slate-Blue Wall
   { slotIndex: 6, zone: 'west-wall', x: -8.78, z: -12.5, facingY: Math.PI / 2 },
   // Partition B North Face (facing -Z toward back gallery)
-  { slotIndex: 7, zone: 'partition-b', x: 2.8, z: -8.62, facingY: Math.PI },
+  { slotIndex: 7, zone: 'partition-b', x: 2.8, z: -8.65, facingY: Math.PI },
   // North Gallery Wall Left of Black Room Portal (facing +Z)
-  { slotIndex: 8, zone: 'north-wall', x: -5.4, z: -23.58, facingY: 0 },
+  { slotIndex: 8, zone: 'north-wall', x: -5.4, z: -23.54, facingY: 0 },
   // North Gallery Wall Right of Black Room Portal (facing +Z)
-  { slotIndex: 9, zone: 'north-wall', x: 5.4, z: -23.58, facingY: 0 },
+  { slotIndex: 9, zone: 'north-wall', x: 5.4, z: -23.54, facingY: 0 },
+  // West Slate-Blue Wall North Bay (facing +X)
+  { slotIndex: 10, zone: 'west-wall', x: -8.78, z: -19.5, facingY: Math.PI / 2 },
+  // Partition C South Face (facing +Z toward approaching visitor)
+  { slotIndex: 11, zone: 'partition-c', x: 3.8, z: -15.95, facingY: 0 },
+  // East Wall North Bay (facing -X toward gallery)
+  { slotIndex: 12, zone: 'east-wall', x: 8.78, z: -19.9, facingY: -Math.PI / 2 },
 ];
 
 export interface BoxObstacle {
@@ -61,6 +81,8 @@ export const PARTITION_OBSTACLES: BoxObstacle[] = [
   { x: -2.2, z: 2.2, halfW: 0.24, halfD: 3.25 },
   // Partition B: runs east-west at z = -8.4, x from 0.2 to 5.4
   { x: 2.8, z: -8.4, halfW: 2.65, halfD: 0.24 },
+  // Partition C: runs east-west at z = -16.2, x from 1.4 to 6.2
+  { x: 3.8, z: -16.2, halfW: 2.4, halfD: 0.24 },
 ];
 
 // Tufted dark leather museum benches

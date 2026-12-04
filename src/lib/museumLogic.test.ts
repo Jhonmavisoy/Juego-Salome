@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_BACKGROUND_MUSIC_VOLUME,
+  SHELF_ANCHORS,
+  SHELF_COUNT,
   appendMediaAccessParam,
   buildGuestInviteUrl,
+  clampBackgroundMusicVolume,
   clampPlayerPosition,
   getNextTrackIndex,
   isInsideBlackRoom,
@@ -64,7 +68,7 @@ test('isInsideBlackRoom detects transition into pitch-black isolation room', () 
   assert.equal(isInsideBlackRoom(10.0, -29.0), false);
 });
 
-test('clampPlayerPosition keeps player in corridors, handles center partitions, and allows portal doorway', () => {
+test('clampPlayerPosition keeps player in corridors, handles center partitions including Partition C, and allows portal doorway', () => {
   const inPortal = clampPlayerPosition(0, -23.8);
   assert.equal(inPortal.x, 0);
   assert.equal(inPortal.z, -23.8);
@@ -75,8 +79,22 @@ test('clampPlayerPosition keeps player in corridors, handles center partitions, 
   const blockedPartition = clampPlayerPosition(-2.2, 2.2);
   assert.ok(Math.abs(blockedPartition.x - -2.2) >= 0.7);
 
+  const blockedPartitionC = clampPlayerPosition(3.8, -16.2);
+  assert.ok(Math.abs(blockedPartitionC.z - -16.2) >= 0.7);
+
   const clampedRight = clampPlayerPosition(20, 0);
   assert.ok(clampedRight.x < 8.7);
+});
+
+test('SHELF_ANCHORS provides 13 sequential unique slots and background music volume caps at 50%', () => {
+  assert.equal(SHELF_COUNT, 13);
+  assert.equal(SHELF_ANCHORS.length, 13);
+  SHELF_ANCHORS.forEach((a, idx) => assert.equal(a.slotIndex, idx));
+
+  assert.equal(MAX_BACKGROUND_MUSIC_VOLUME, 0.5);
+  assert.equal(clampBackgroundMusicVolume(1.0), 0.5);
+  assert.equal(clampBackgroundMusicVolume(0.3), 0.3);
+  assert.equal(clampBackgroundMusicVolume(-0.2), 0);
 });
 
 test('getNextTrackIndex loops cleanly back to 0', () => {

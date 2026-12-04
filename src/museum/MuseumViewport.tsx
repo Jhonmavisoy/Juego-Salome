@@ -13,6 +13,7 @@ import { createMuseumBirds } from './museumBirds';
 import {
   createCinemaStandbyTexture,
   createContactShadowTexture,
+  createContainedExhibitTexture,
   createEmptyShelfTexture,
   createExhibitionHeaderTexture,
   createHerringboneParquetTexture,
@@ -616,7 +617,7 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
         }
       };
 
-      // Stanchions neatly flanking Partition A east side & Partition B south front
+      // Stanchions neatly flanking Partition A east side, Partition B south front, and Partition C south front
       addStanchionRun([
         [-1.42, 5.2],
         [-1.42, 3.1],
@@ -627,6 +628,11 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
         [0.45, -7.45],
         [2.8, -7.45],
         [5.15, -7.45],
+      ]);
+      addStanchionRun([
+        [1.55, -15.25],
+        [3.8, -15.25],
+        [6.05, -15.25],
       ]);
 
       // --- 4. Multi-Part Potted Gallery Plants (10-part Sculpted Leaf Groups) ---
@@ -804,12 +810,11 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
         scene.add(g);
       };
 
-      // Subtle clustered salon prints in distant West & East architectural piers
-      addDecorativeSalonFrame(-8.78, 2.75, -18.5, Math.PI / 2, 1);
-      addDecorativeSalonFrame(-8.78, 1.65, -18.5, Math.PI / 2, 3);
-      addDecorativeSalonFrame(-8.78, 2.75, -20.2, Math.PI / 2, 0);
-      addDecorativeSalonFrame(8.78, 2.75, -18.5, -Math.PI / 2, 2);
-      addDecorativeSalonFrame(8.78, 1.65, -18.5, -Math.PI / 2, 0);
+      // Decorative salon prints on South Entrance Wall & Partition C North Face (clear of Estantes 01..13)
+      addDecorativeSalonFrame(-5.4, 2.75, 14.16, 0, 1);
+      addDecorativeSalonFrame(-5.4, 1.65, 14.16, 0, 3);
+      addDecorativeSalonFrame(5.4, 2.75, 14.16, 0, 2);
+      addDecorativeSalonFrame(3.8, 2.25, -16.46, Math.PI, 0);
 
       // --- 7. La Sala Negra (100% Pitch Black #000000 Room — ONLY the Big Screen Visible) ---
       addStaticBox(15.2, 0.2, 13.6, 0, -0.09, -30.6, pureVoidBlackMat, false, false); // floor
@@ -931,7 +936,7 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
 
       sceneRefs.current.syncCinema = syncCinema;
 
-      // --- 8. 10 Curated Museum Wall Stations (Estantes 01..10) ---
+      // --- 8. 13 Curated Museum Wall Stations (Estantes 01..13) ---
       interface ShelfNode {
         slotIndex: number;
         artworkMesh: THREE.Mesh;
@@ -941,6 +946,8 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
         ringMat: THREE.MeshBasicMaterial;
         currentSignature: string;
         currentTexture: THREE.Texture | null;
+        loadGeneration: number;
+        videoPreviewEl: HTMLVideoElement | null;
       }
 
       const shelfNodes: ShelfNode[] = [];
@@ -1037,8 +1044,28 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
           ringMat,
           currentSignature: '',
           currentTexture: null,
+          loadGeneration: 0,
+          videoPreviewEl: null,
         });
       }
+
+      const applyNodeTexture = (node: ShelfNode, nextTex: THREE.Texture) => {
+        if (node.currentTexture) {
+          node.currentTexture.dispose();
+        }
+        node.currentTexture = nextTex;
+        node.artworkMat.map = nextTex;
+        node.artworkMat.needsUpdate = true;
+      };
+
+      const releaseShelfPreviewVideo = (node: ShelfNode) => {
+        if (node.videoPreviewEl) {
+          node.videoPreviewEl.pause();
+          node.videoPreviewEl.removeAttribute('src');
+          node.videoPreviewEl.load();
+          node.videoPreviewEl = null;
+        }
+      };
 
       const syncShelves = (nextShelves: ShelfExhibit[]) => {
         for (const node of shelfNodes) {
@@ -1047,6 +1074,8 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
           const sig = `${item.mediaKind || 'none'}|${item.mediaUrl || ''}|${item.title}|${item.updatedAt}`;
           if (sig === node.currentSignature) continue;
           node.currentSignature = sig;
+          const gen = ++node.loadGeneration;
+          releaseShelfPreviewVideo(node);
 
           const nextPlaque = createPlaqueTexture(
             `ESTANTE ${String(node.slotIndex + 1).padStart(2, '0')}`,
@@ -1057,39 +1086,70 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
           node.plaqueMat.needsUpdate = true;
           if (prevPlaque) prevPlaque.dispose();
 
-          if (node.currentTexture) {
-            node.currentTexture.dispose();
-            node.currentTexture = null;
-          }
-
           if (item.mediaUrl && item.mediaKind === 'photo') {
-            texLoader.load(
-              item.mediaUrl,
-              (loaded) => {
-                loaded.colorSpace = THREE.SRGBColorSpace;
-                loaded.anisotropy = Math.min(8, maxAnisotropy || 1);
-                node.currentTexture = loaded;
-                node.artworkMat.map = loaded;
-                node.artworkMat.needsUpdate = true;
-              },
-              undefined,
-              () => {
-                const fallback = createEmptyShelfTexture(node.slotIndex + 1);
-                node.currentTexture = fallback;
-                node.artworkMat.map = fallback;
-                node.artworkMat.needsUpdate = true;
-              },
-            );
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.referrerPolicy = 'no-referrer';
+            img.onload = () => {
+              if (disposed || node.loadGeneration !== gen) return;
+              const tex = createContainedExhibitTexture(img, false, maxAnisotropy);
+              applyNodeTexture(node, tex);
+            };
+            img.onerror = () => {
+              if (disposed || node.loadGeneration !== gen) return;
+              const fallback = createEmptyShelfTexture(node.slotIndex + 1);
+              applyNodeTexture(node, fallback);
+            };
+            img.src = item.mediaUrl;
           } else if (item.mediaUrl && item.mediaKind === 'video') {
             const poster = createVideoPosterTexture(node.slotIndex + 1, item.title);
-            node.currentTexture = poster;
-            node.artworkMat.map = poster;
-            node.artworkMat.needsUpdate = true;
+            applyNodeTexture(node, poster);
+
+            const vid = document.createElement('video');
+            vid.muted = true;
+            vid.playsInline = true;
+            vid.crossOrigin = 'anonymous';
+            vid.preload = 'auto';
+            node.videoPreviewEl = vid;
+
+            let captured = false;
+            const captureFrame = () => {
+              if (
+                captured ||
+                disposed ||
+                node.loadGeneration !== gen ||
+                vid.videoWidth <= 0 ||
+                vid.videoHeight <= 0
+              ) {
+                return;
+              }
+              captured = true;
+              const tex = createContainedExhibitTexture(vid, true, maxAnisotropy);
+              applyNodeTexture(node, tex);
+              releaseShelfPreviewVideo(node);
+            };
+
+            vid.addEventListener('loadeddata', () => {
+              if (disposed || node.loadGeneration !== gen) return;
+              if (vid.duration && Number.isFinite(vid.duration) && vid.duration > 0.35) {
+                try {
+                  vid.currentTime = 0.25;
+                } catch {
+                  captureFrame();
+                }
+              } else {
+                captureFrame();
+              }
+            });
+            vid.addEventListener('seeked', captureFrame);
+            vid.addEventListener('canplay', () => {
+              window.setTimeout(captureFrame, 120);
+            });
+            vid.src = item.mediaUrl;
+            vid.load();
           } else {
             const empty = createEmptyShelfTexture(node.slotIndex + 1);
-            node.currentTexture = empty;
-            node.artworkMat.map = empty;
-            node.artworkMat.needsUpdate = true;
+            applyNodeTexture(node, empty);
           }
         }
       };
@@ -1449,6 +1509,7 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
         cinemaVideoEl.pause();
         cinemaVideoEl.src = '';
         for (const node of shelfNodes) {
+          releaseShelfPreviewVideo(node);
           if (node.currentTexture) node.currentTexture.dispose();
         }
         if (activeCinemaTex) activeCinemaTex.dispose();

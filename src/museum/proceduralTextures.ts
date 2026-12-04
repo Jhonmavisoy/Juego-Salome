@@ -508,6 +508,89 @@ export function createVideoPosterTexture(slotNumber: number, title: string): THR
 }
 
 /**
+ * Draws a photo or video frame centered with aspect-fit inside an ivory gallery mat
+ * so both vertical portrait and horizontal landscape works look crisp without stretching.
+ */
+export function createContainedExhibitTexture(
+  source: HTMLImageElement | HTMLVideoElement,
+  isVideo: boolean,
+  maxAnisotropy = 4,
+): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 700;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm museum passe-partout mat background
+  ctx.fillStyle = '#EFE9DE';
+  ctx.fillRect(0, 0, w, h);
+
+  const srcW =
+    source instanceof HTMLVideoElement
+      ? source.videoWidth || 640
+      : source.naturalWidth || source.width || 640;
+  const srcH =
+    source instanceof HTMLVideoElement
+      ? source.videoHeight || 480
+      : source.naturalHeight || source.height || 480;
+
+  const pad = 28;
+  const availW = w - pad * 2;
+  const availH = h - pad * 2;
+  const scale = Math.min(availW / Math.max(1, srcW), availH / Math.max(1, srcH));
+  const drawW = Math.round(srcW * scale);
+  const drawH = Math.round(srcH * scale);
+  const drawX = Math.round((w - drawW) / 2);
+  const drawY = Math.round((h - drawH) / 2);
+
+  // Subtle drop shadow behind artwork inside mat
+  ctx.save();
+  ctx.shadowColor = 'rgba(18, 14, 10, 0.28)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = '#181410';
+  ctx.fillRect(drawX, drawY, drawW, drawH);
+  ctx.restore();
+
+  ctx.drawImage(source, drawX, drawY, drawW, drawH);
+
+  // Crisp inner hairline frame edge
+  ctx.strokeStyle = 'rgba(42, 34, 26, 0.25)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(drawX, drawY, drawW, drawH);
+
+  if (isVideo) {
+    const cx = drawX + drawW / 2;
+    const cy = drawY + drawH / 2;
+    const rad = Math.min(48, Math.max(30, Math.min(drawW, drawH) * 0.14));
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(18, 15, 12, 0.62)';
+    ctx.fill();
+    ctx.strokeStyle = '#E8D09B';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(cx - rad * 0.28, cy - rad * 0.42);
+    ctx.lineTo(cx + rad * 0.48, cy);
+    ctx.lineTo(cx - rad * 0.28, cy + rad * 0.42);
+    ctx.closePath();
+    ctx.fillStyle = '#F7F3EB';
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, maxAnisotropy || 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
  * Pure-black screen standby texture for the 100% dark Sala Negra.
  * Only the subtle golden hairline & centered typography glow in total darkness.
  */

@@ -2,7 +2,7 @@ export type MediaKind = 'photo' | 'video';
 
 export interface ShelfExhibit {
   id: string;
-  slotIndex: number; // 0..9 (Estante 01..10)
+  slotIndex: number; // 0..12 (Estante 01..13)
   label: string;
   title: string;
   author: string;

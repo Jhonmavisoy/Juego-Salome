@@ -1,5 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { getNextTrackIndex } from '../lib/museumLogic';
+import {
+  MAX_BACKGROUND_MUSIC_VOLUME,
+  clampBackgroundMusicVolume,
+  getNextTrackIndex,
+} from '../lib/museumLogic';
 import type { MusicTrack } from '../lib/museumTypes';
 
 interface BackgroundMusicPlayerProps {
@@ -45,7 +49,7 @@ export function BackgroundMusicPlayer({
     }
 
     audio.loop = tracks.length === 1;
-    audio.volume = 0.42;
+    audio.volume = clampBackgroundMusicVolume(MAX_BACKGROUND_MUSIC_VOLUME);
 
     if (shouldPlay) {
       audio.play().catch(() => {
@@ -61,11 +65,20 @@ export function BackgroundMusicPlayer({
       ref={audioRef}
       playsInline
       preload="auto"
+      onPlay={(e) => {
+        e.currentTarget.volume = clampBackgroundMusicVolume(MAX_BACKGROUND_MUSIC_VOLUME);
+      }}
+      onVolumeChange={(e) => {
+        if (e.currentTarget.volume > MAX_BACKGROUND_MUSIC_VOLUME) {
+          e.currentTarget.volume = MAX_BACKGROUND_MUSIC_VOLUME;
+        }
+      }}
       onEnded={() => {
         if (tracks.length > 1) {
           onTrackChange(getNextTrackIndex(currentTrackIndex, tracks.length));
         } else if (tracks.length === 1 && audioRef.current && shouldPlay) {
           audioRef.current.currentTime = 0;
+          audioRef.current.volume = clampBackgroundMusicVolume(MAX_BACKGROUND_MUSIC_VOLUME);
           audioRef.current.play().catch(() => {});
         }
       }}

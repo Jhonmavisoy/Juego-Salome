@@ -6,6 +6,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import multer from 'multer';
 import QRCode from 'qrcode';
 import {
+  SHELF_COUNT,
   buildGuestInviteUrl,
   parseDeviceInfo,
   sanitizeText,
@@ -33,6 +34,7 @@ interface PersistedMuseumData {
   museumName: string;
   adminCredential: AdminCredential | null;
   guestAccessKey: string;
+  curatedSeedVersion?: number;
   shelves: ShelfExhibit[];
   cinema: CinemaConfig;
   music: MusicTrack[];
@@ -73,88 +75,296 @@ function generateGuestAccessKey(): string {
   return crypto.randomBytes(9).toString('base64url');
 }
 
-function createDefaultMuseumData(): PersistedMuseumData {
-  const now = new Date().toISOString();
-  const seededShelves: ShelfExhibit[] = [
-    {
-      id: 'shelf-0',
-      slotIndex: 0,
-      label: 'Estante 01',
-      title: 'Geometría del Silencio',
-      author: 'Archivo Lumière',
-      year: '2025',
-      description:
-        'Luz diagonal sobre hormigón arquitectónico. Estudio de sombras y proporción en espacio brutalista.',
-      mediaKind: 'photo',
-      mediaUrl: '/src/assets/images/exhibit_brutalist_light_1796349816397.jpg',
-      isDefaultSeed: true,
-      updatedAt: now,
-    },
-    {
-      id: 'shelf-1',
-      slotIndex: 1,
-      label: 'Estante 02',
-      title: 'Marea del Norte',
-      author: 'Archivo Lumière',
-      year: '2025',
-      description:
-        'Larga exposición al crepúsculo sobre costa volcánica de arena negra y reflejos atlánticos.',
-      mediaKind: 'photo',
-      mediaUrl: '/src/assets/images/exhibit_nordic_coast_1796349815549.jpg',
-      isDefaultSeed: true,
-      updatedAt: now,
-    },
-    {
-      id: 'shelf-2',
-      slotIndex: 2,
-      label: 'Estante 03',
-      title: 'Magnolia en Ámbar',
-      author: 'Archivo Lumière',
-      year: '2026',
-      description:
-        'Naturaleza muerta botánica en vidrio ahumado sobre travertino natural con iluminación lateral suave.',
-      mediaKind: 'photo',
-      mediaUrl: '/src/assets/images/exhibit_botanical_glass_1796349816213.jpg',
-      isDefaultSeed: true,
-      updatedAt: now,
-    },
-    {
-      id: 'shelf-3',
-      slotIndex: 3,
-      label: 'Estante 04',
-      title: 'Horizonte Ocre',
-      author: 'Archivo Lumière',
-      year: '2026',
-      description:
-        'Vista aérea de dunas al atardecer capturando crestas geométricas entre luz cálida y sombra profunda.',
-      mediaKind: 'photo',
-      mediaUrl: '/src/assets/images/exhibit_desert_dunes_1796349816700.jpg',
-      isDefaultSeed: true,
-      updatedAt: now,
-    },
-  ];
+const AISTUDIO_ASSETS_DIR = path.resolve(process.cwd(), 'public', 'assets', 'aistudio');
 
-  for (let i = 4; i < 10; i++) {
-    seededShelves.push({
-      id: `shelf-${i}`,
-      slotIndex: i,
-      label: `Estante ${String(i + 1).padStart(2, '0')}`,
-      title: `Estante ${String(i + 1).padStart(2, '0')}`,
-      author: '',
-      year: '',
-      description: '',
-      mediaKind: null,
-      mediaUrl: null,
-      isDefaultSeed: false,
-      updatedAt: now,
-    });
+interface CuratedShelfSeed {
+  slotIndex: number;
+  sourceFile: string;
+  destFile: string;
+  mediaKind: MediaKind;
+  title: string;
+  author: string;
+  year: string;
+  description: string;
+}
+
+const CURATED_SHELF_SEEDS: CuratedShelfSeed[] = [
+  {
+    slotIndex: 0,
+    sourceFile: 'Video_denoche_cff645aa.mp4',
+    destFile: 'curated-01-caminata-nocturna.mp4',
+    mediaKind: 'video',
+    title: 'Caminata nocturna',
+    author: 'Salome',
+    year: '2025',
+    description: 'Una noche de amor haciendo tik toks',
+  },
+  {
+    slotIndex: 1,
+    sourceFile: 'Basquet_a29d7274.png',
+    destFile: 'curated-02-mi-jugadora.png',
+    mediaKind: 'photo',
+    title: 'Mi jugadora #1',
+    author: 'Jhon',
+    year: '2025',
+    description: 'Te apoyaré siempre <3',
+  },
+  {
+    slotIndex: 2,
+    sourceFile: 'un_beso_07647f74.mp4',
+    destFile: 'curated-03-un-beso.mp4',
+    mediaKind: 'video',
+    title: 'Un Beso Robado',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Un instante tierno de cariño y sonrisas compartidas bajo la calidez del momento.',
+  },
+  {
+    slotIndex: 3,
+    sourceFile: 'Sapo_308eca96.jpg',
+    destFile: 'curated-04-sapo-helado.jpg',
+    mediaKind: 'photo',
+    title: 'Helado y Sombrero de Ranita',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Tarde soleada disfrutando un cono de helado juntos, con sombrero tejido de ranita y gafas blancas.',
+  },
+  {
+    slotIndex: 4,
+    sourceFile: 'cita_casual_0eb7edc9.mp4',
+    destFile: 'curated-05-cita-casual.mp4',
+    mediaKind: 'video',
+    title: 'Nuestra Cita Casual',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Miradas cómplices y compañía tranquila compartiendo una salida sin prisas.',
+  },
+  {
+    slotIndex: 5,
+    sourceFile: 'Boda_b5a910d4.jpg',
+    destFile: 'curated-06-boda.jpg',
+    mediaKind: 'photo',
+    title: 'Noche de Gala',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Elegancia y complicidad bajo las luces cálidas de una velada inolvidable.',
+  },
+  {
+    slotIndex: 6,
+    sourceFile: 'Teatro_9bc0d4b5.jpg',
+    destFile: 'curated-07-teatro.jpg',
+    mediaKind: 'photo',
+    title: 'Tarde en el Teatro',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Retrato juntos frente al gran mural artístico antes de disfrutar la función.',
+  },
+  {
+    slotIndex: 7,
+    sourceFile: 'cita_casual_3_f00487b7.jpg',
+    destFile: 'curated-08-cita-casual-3.jpg',
+    mediaKind: 'photo',
+    title: 'Risas y Maquillaje',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Una cita llena de juego, gestos divertidos y espontaneidad que siempre saca una sonrisa.',
+  },
+  {
+    slotIndex: 8,
+    sourceFile: 'Juego_Guitarras_a802bca5.jpeg',
+    destFile: 'curated-09-juego-guitarras.jpeg',
+    mediaKind: 'photo',
+    title: 'Duelo de Guitarras',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Competencia musical entre luces neón tocando guitarras arcade hombro con hombro.',
+  },
+  {
+    slotIndex: 9,
+    sourceFile: 'cita_casual_2_e63641bc.jpeg',
+    destFile: 'curated-10-cita-casual-2.jpeg',
+    mediaKind: 'photo',
+    title: 'Momento de Calma',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'La paz de estar cerca, sin poses, guardando un recuerdo sencillo y verdadero.',
+  },
+  {
+    slotIndex: 10,
+    sourceFile: 'cuidamos_un_pichon_3b15b399.png',
+    destFile: 'curated-11-cuidamos-pichon.png',
+    mediaKind: 'photo',
+    title: 'Cuidando a un Pichón',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Protegiendo entre las manos a un pequeño pichón bajo el cielo azul, un gesto de ternura compartida.',
+  },
+  {
+    slotIndex: 11,
+    sourceFile: 'familia_de_ella_7f3e3e6f.png',
+    destFile: 'curated-12-familia.png',
+    mediaKind: 'photo',
+    title: 'En el Páramo en Familia',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Excursión entre la neblina de la montaña y los frailejones junto a su familia.',
+  },
+  {
+    slotIndex: 12,
+    sourceFile: 'cumplea_os_e19e6fef.png',
+    destFile: 'curated-13-cumpleanos.png',
+    mediaKind: 'photo',
+    title: 'Celebración de Cumpleaños',
+    author: 'Jhon & Salomé',
+    year: '2025',
+    description:
+      'Festejo especial con pastel temático de corazón y momentos dulces para recordar.',
+  },
+];
+
+function copyCuratedAssetToUploads(sourceFile: string, destFile: string): string | null {
+  const srcPath = path.join(AISTUDIO_ASSETS_DIR, sourceFile);
+  const destPath = path.join(UPLOADS_DIR, destFile);
+  if (fs.existsSync(destPath)) {
+    return `/api/media/${destFile}`;
+  }
+  if (fs.existsSync(srcPath)) {
+    fs.copyFileSync(srcPath, destPath);
+    return `/api/media/${destFile}`;
+  }
+  return null;
+}
+
+function makeEmptyShelf(slotIndex: number, now: string): ShelfExhibit {
+  const num = String(slotIndex + 1).padStart(2, '0');
+  return {
+    id: `shelf-${slotIndex}`,
+    slotIndex,
+    label: `Estante ${num}`,
+    title: `Estante ${num}`,
+    author: '',
+    year: '',
+    description: '',
+    mediaKind: null,
+    mediaUrl: null,
+    isDefaultSeed: false,
+    updatedAt: now,
+  };
+}
+
+function applyCuratedCollectionSeed(data: PersistedMuseumData): PersistedMuseumData {
+  const now = new Date().toISOString();
+  const nextShelves: ShelfExhibit[] = [];
+
+  for (let i = 0; i < SHELF_COUNT; i++) {
+    const existing = data.shelves[i];
+    const hasCustomUpload =
+      Boolean(existing?.mediaUrl) &&
+      existing.mediaUrl!.startsWith('/api/media/') &&
+      !existing.isDefaultSeed;
+
+    if (hasCustomUpload) {
+      nextShelves.push({
+        ...existing,
+        id: `shelf-${i}`,
+        slotIndex: i,
+        label: `Estante ${String(i + 1).padStart(2, '0')}`,
+      });
+      continue;
+    }
+
+    const seed = CURATED_SHELF_SEEDS[i];
+    if (seed) {
+      const copiedUrl = copyCuratedAssetToUploads(seed.sourceFile, seed.destFile);
+      if (copiedUrl) {
+        nextShelves.push({
+          id: `shelf-${i}`,
+          slotIndex: i,
+          label: `Estante ${String(i + 1).padStart(2, '0')}`,
+          title: seed.title,
+          author: seed.author,
+          year: seed.year,
+          description: seed.description,
+          mediaKind: seed.mediaKind,
+          mediaUrl: copiedUrl,
+          isDefaultSeed: false,
+          updatedAt: now,
+        });
+        continue;
+      }
+    }
+
+    nextShelves.push(existing || makeEmptyShelf(i, now));
+  }
+
+  let nextCinema = data.cinema;
+  if (!nextCinema.videoUrl) {
+    const cinemaUrl = copyCuratedAssetToUploads(
+      'Recuerdos___versi_n_aproximada_d96cb352.mp4',
+      'curated-sala-negra-recuerdos.mp4',
+    );
+    if (cinemaUrl) {
+      nextCinema = {
+        title: 'Recuerdos — Nuestra Historia',
+        description:
+          '«A veces te extraño, y sonrío al recordar.» Proyección especial de nuestros momentos juntos en la Sala Negra.',
+        videoUrl: cinemaUrl,
+        updatedAt: now,
+      };
+    }
+  }
+
+  let nextMusic = data.music;
+  if (nextMusic.length === 0) {
+    const songUrl = copyCuratedAssetToUploads(
+      'Aunque_no_sea_conmigo__2018_Remaster__ff753905.mp3',
+      'curated-aunque-no-sea-conmigo.mp3',
+    );
+    if (songUrl) {
+      nextMusic = [
+        {
+          id: 'curated-track-1',
+          title: 'Aunque no sea conmigo',
+          artist: 'Enrique Bunbury (2018 Remaster)',
+          audioUrl: songUrl,
+          addedAt: now,
+        },
+      ];
+    }
   }
 
   return {
+    ...data,
+    curatedSeedVersion: 1,
+    shelves: nextShelves,
+    cinema: nextCinema,
+    music: nextMusic,
+  };
+}
+
+function createDefaultMuseumData(): PersistedMuseumData {
+  const now = new Date().toISOString();
+  const emptyShelves: ShelfExhibit[] = [];
+  for (let i = 0; i < SHELF_COUNT; i++) {
+    emptyShelves.push(makeEmptyShelf(i, now));
+  }
+
+  const base: PersistedMuseumData = {
     museumName: 'Museo Lumière',
     adminCredential: null,
     guestAccessKey: generateGuestAccessKey(),
-    shelves: seededShelves,
+    curatedSeedVersion: 0,
+    shelves: emptyShelves,
     cinema: {
       title: 'Sala Negra — Proyección Principal',
       description:
@@ -166,6 +376,8 @@ function createDefaultMuseumData(): PersistedMuseumData {
     visitors: [],
     comments: [],
   };
+
+  return applyCuratedCollectionSeed(base);
 }
 
 function saveMuseumData(data: PersistedMuseumData): void {
@@ -179,25 +391,57 @@ function loadMuseumData(): PersistedMuseumData {
     if (fs.existsSync(STORE_FILE)) {
       const raw = fs.readFileSync(STORE_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<PersistedMuseumData>;
-      const defaults = createDefaultMuseumData();
-      const needsKeyMigration =
-        typeof parsed.guestAccessKey !== 'string' || parsed.guestAccessKey.trim().length < 8;
-      const loaded: PersistedMuseumData = {
-        museumName: parsed.museumName || defaults.museumName,
+      const now = new Date().toISOString();
+      const guestKeyValid =
+        typeof parsed.guestAccessKey === 'string' && parsed.guestAccessKey.trim().length >= 8;
+
+      const parsedShelves = Array.isArray(parsed.shelves) ? parsed.shelves : [];
+      const normalizedShelves: ShelfExhibit[] = [];
+      for (let i = 0; i < SHELF_COUNT; i++) {
+        const s = parsedShelves[i];
+        normalizedShelves.push(
+          s
+            ? {
+                ...s,
+                id: `shelf-${i}`,
+                slotIndex: i,
+                label: `Estante ${String(i + 1).padStart(2, '0')}`,
+              }
+            : makeEmptyShelf(i, now),
+        );
+      }
+
+      let loaded: PersistedMuseumData = {
+        museumName: parsed.museumName || 'Museo Lumière',
         adminCredential: parsed.adminCredential ?? null,
-        guestAccessKey: needsKeyMigration
-          ? defaults.guestAccessKey
-          : String(parsed.guestAccessKey).trim(),
-        shelves:
-          Array.isArray(parsed.shelves) && parsed.shelves.length === 10
-            ? parsed.shelves
-            : defaults.shelves,
-        cinema: parsed.cinema || defaults.cinema,
+        guestAccessKey: guestKeyValid
+          ? String(parsed.guestAccessKey).trim()
+          : generateGuestAccessKey(),
+        curatedSeedVersion: parsed.curatedSeedVersion || 0,
+        shelves: normalizedShelves,
+        cinema: parsed.cinema || {
+          title: 'Sala Negra — Proyección Principal',
+          description:
+            'Espacio inmersivo acústicamente aislado para proyección de cine y videoarte.',
+          videoUrl: null,
+          updatedAt: now,
+        },
         music: Array.isArray(parsed.music) ? parsed.music : [],
         visitors: Array.isArray(parsed.visitors) ? parsed.visitors : [],
         comments: Array.isArray(parsed.comments) ? parsed.comments : [],
       };
-      if (needsKeyMigration || !Array.isArray(parsed.comments)) {
+
+      const needsSeed = loaded.curatedSeedVersion !== 1;
+      if (needsSeed) {
+        loaded = applyCuratedCollectionSeed(loaded);
+      }
+
+      if (
+        needsSeed ||
+        !guestKeyValid ||
+        !Array.isArray(parsed.comments) ||
+        parsedShelves.length !== SHELF_COUNT
+      ) {
         saveMuseumData(loaded);
       }
       return loaded;
@@ -415,12 +659,19 @@ const ALLOWED_EXTENSIONS = new Set([
   '.webp',
   '.gif',
   '.avif',
+  '.heic',
+  '.heif',
+  '.jfif',
+  '.bmp',
   '.mp4',
   '.webm',
   '.mov',
   '.m4v',
   '.mkv',
   '.ogv',
+  '.3gp',
+  '.mpeg',
+  '.mpg',
   '.mp3',
   '.wav',
   '.ogg',
@@ -585,7 +836,10 @@ async function startServer() {
     const targetType = req.body?.targetType === 'shelf' ? 'shelf' : 'space';
     const rawSlot = req.body?.slotIndex;
     const slotIndex =
-      targetType === 'shelf' && Number.isInteger(Number(rawSlot)) && Number(rawSlot) >= 0 && Number(rawSlot) < 10
+      targetType === 'shelf' &&
+      Number.isInteger(Number(rawSlot)) &&
+      Number(rawSlot) >= 0 &&
+      Number(rawSlot) < museumData.shelves.length
         ? Number(rawSlot)
         : null;
 
@@ -776,10 +1030,10 @@ async function startServer() {
         const ext = path.extname(req.file.filename).toLowerCase();
         const isVideo =
           mime.startsWith('video/') ||
-          ['.mp4', '.webm', '.mov', '.m4v', '.mkv', '.ogv'].includes(ext);
+          ['.mp4', '.webm', '.mov', '.m4v', '.mkv', '.ogv', '.3gp', '.mpeg', '.mpg'].includes(ext);
         const isImage =
           mime.startsWith('image/') ||
-          ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif'].includes(ext);
+          ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.heic', '.heif', '.jfif', '.bmp'].includes(ext);
 
         if (!isVideo && !isImage) {
           fs.unlinkSync(req.file.path);
@@ -860,7 +1114,7 @@ async function startServer() {
         const ext = path.extname(req.file.filename).toLowerCase();
         const isVideo =
           mime.startsWith('video/') ||
-          ['.mp4', '.webm', '.mov', '.m4v', '.mkv', '.ogv'].includes(ext);
+          ['.mp4', '.webm', '.mov', '.m4v', '.mkv', '.ogv', '.3gp', '.mpeg', '.mpg'].includes(ext);
         if (!isVideo) {
           fs.unlinkSync(req.file.path);
           res.status(400).json({ error: 'La Sala Negra requiere un archivo de video.' });
@@ -1004,9 +1258,12 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Museo Lumière server listening on http://0.0.0.0:${PORT}`);
   });
+  httpServer.requestTimeout = 0;
+  httpServer.headersTimeout = 65000;
+  httpServer.keepAliveTimeout = 62000;
 }
 
 startServer().catch((err) => {

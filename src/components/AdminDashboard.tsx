@@ -42,6 +42,43 @@ interface AdminDashboardProps {
   onClose: () => void;
 }
 
+function isVideoFile(file: File): boolean {
+  if (file.type && file.type.toLowerCase().startsWith('video/')) return true;
+  return /\.(mp4|webm|mov|m4v|mkv|ogv|3gp|mpeg|mpg)$/i.test(file.name);
+}
+
+function uploadFormWithProgress(
+  url: string,
+  form: FormData,
+  adminToken: string,
+  onProgress?: (pct: number) => void,
+): Promise<{ status: number; data: Record<string, unknown> }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.setRequestHeader('Authorization', `Bearer ${adminToken}`);
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && onProgress) {
+        onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = xhr.responseText ? (JSON.parse(xhr.responseText) as Record<string, unknown>) : {};
+      } catch {
+        parsed = {
+          error: `Respuesta inesperada del servidor (HTTP ${xhr.status}).`,
+        };
+      }
+      resolve({ status: xhr.status, data: parsed });
+    };
+    xhr.onerror = () => reject(new Error('Error de red al subir el archivo.'));
+    xhr.onabort = () => reject(new Error('La carga fue cancelada.'));
+    xhr.send(form);
+  });
+}
+
 export function AdminDashboard({
   shelves,
   cinema,
@@ -69,6 +106,7 @@ export function AdminDashboard({
   const [shelfDesc, setShelfDesc] = useState('');
   const [shelfFile, setShelfFile] = useState<File | null>(null);
   const [shelfSaving, setShelfSaving] = useState(false);
+  const [shelfProgress, setShelfProgress] = useState<number | null>(null);
   const [shelfFeedback, setShelfFeedback] = useState('');
 
   // Cinema editor state
@@ -76,6 +114,7 @@ export function AdminDashboard({
   const [cinemaDesc, setCinemaDesc] = useState(cinema.description);
   const [cinemaFile, setCinemaFile] = useState<File | null>(null);
   const [cinemaSaving, setCinemaSaving] = useState(false);
+  const [cinemaProgress, setCinemaProgress] = useState<number | null>(null);
   const [cinemaFeedback, setCinemaFeedback] = useState('');
 
   // Music uploader state
@@ -83,6 +122,7 @@ export function AdminDashboard({
   const [trackArtist, setTrackArtist] = useState('');
   const [trackFile, setTrackFile] = useState<File | null>(null);
   const [musicSaving, setMusicSaving] = useState(false);
+  const [musicProgress, setMusicProgress] = useState<number | null>(null);
   const [musicFeedback, setMusicFeedback] = useState('');
 
   // QR, Visitors & Comments state
@@ -235,6 +275,7 @@ export function AdminDashboard({
     e.preventDefault();
     if (!adminToken || !selectedShelf) return;
     setShelfSaving(true);
+    setShelfProgress(shelfFile ? 0 : null);
     setShelfFeedback('');
     try {
       const form = new FormData();
@@ -246,27 +287,31 @@ export function AdminDashboard({
         form.append('file', shelfFile);
       }
 
-      const res = await fetch(`/api/admin/shelves/${selectedShelf.slotIndex}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}` },
-        body: form,
-      });
-      const data = await res.json();
-      if (res.status === 401) {
+      const { status, data } = await uploadFormWithProgress(
+        `/api/admin/shelves/${selectedShelf.slotIndex}`,
+        form,
+        adminToken,
+        shelfFile ? setShelfProgress : undefined,
+      );
+      if (status === 401) {
         onLogout();
         return;
       }
-      if (!res.ok) {
-        setShelfFeedback(data.error || 'No se pudo guardar el estante.');
+      if (status < 200 || status >= 300) {
+        setShelfFeedback(
+          (typeof data.error === 'string' && data.error) ||
+            `No se pudo guardar el estante (HTTP ${status}).`,
+        );
       } else {
         setShelfFile(null);
         setShelfFeedback('Guardado en el museo permanentemente.');
         await onMuseumUpdated();
       }
-    } catch {
-      setShelfFeedback('Error al subir el archivo.');
+    } catch (err) {
+      setShelfFeedback(err instanceof Error ? err.message : 'Error al subir el archivo.');
     } finally {
       setShelfSaving(false);
+      setShelfProgress(null);
     }
   };
 
@@ -297,6 +342,7 @@ export function AdminDashboard({
     e.preventDefault();
     if (!adminToken) return;
     setCinemaSaving(true);
+    setCinemaProgress(cinemaFile ? 0 : null);
     setCinemaFeedback('');
     try {
       const form = new FormData();
@@ -305,27 +351,31 @@ export function AdminDashboard({
       if (cinemaFile) {
         form.append('file', cinemaFile);
       }
-      const res = await fetch('/api/admin/cinema', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}` },
-        body: form,
-      });
-      const data = await res.json();
-      if (res.status === 401) {
+      const { status, data } = await uploadFormWithProgress(
+        '/api/admin/cinema',
+        form,
+        adminToken,
+        cinemaFile ? setCinemaProgress : undefined,
+      );
+      if (status === 401) {
         onLogout();
         return;
       }
-      if (!res.ok) {
-        setCinemaFeedback(data.error || 'No se pudo actualizar la Sala Negra.');
+      if (status < 200 || status >= 300) {
+        setCinemaFeedback(
+          (typeof data.error === 'string' && data.error) ||
+            `No se pudo actualizar la Sala Negra (HTTP ${status}).`,
+        );
       } else {
         setCinemaFile(null);
         setCinemaFeedback('Video de Sala Negra guardado permanentemente.');
         await onMuseumUpdated();
       }
-    } catch {
-      setCinemaFeedback('Error al subir el video.');
+    } catch (err) {
+      setCinemaFeedback(err instanceof Error ? err.message : 'Error al subir el video.');
     } finally {
       setCinemaSaving(false);
+      setCinemaProgress(null);
     }
   };
 
@@ -354,6 +404,7 @@ export function AdminDashboard({
       return;
     }
     setMusicSaving(true);
+    setMusicProgress(0);
     setMusicFeedback('');
     try {
       const form = new FormData();
@@ -361,18 +412,21 @@ export function AdminDashboard({
       if (trackTitle.trim()) form.append('title', trackTitle.trim());
       if (trackArtist.trim()) form.append('artist', trackArtist.trim());
 
-      const res = await fetch('/api/admin/music', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}` },
-        body: form,
-      });
-      const data = await res.json();
-      if (res.status === 401) {
+      const { status, data } = await uploadFormWithProgress(
+        '/api/admin/music',
+        form,
+        adminToken,
+        setMusicProgress,
+      );
+      if (status === 401) {
         onLogout();
         return;
       }
-      if (!res.ok) {
-        setMusicFeedback(data.error || 'Error al agregar la canción.');
+      if (status < 200 || status >= 300) {
+        setMusicFeedback(
+          (typeof data.error === 'string' && data.error) ||
+            `Error al agregar la canción (HTTP ${status}).`,
+        );
       } else {
         setTrackTitle('');
         setTrackArtist('');
@@ -380,10 +434,11 @@ export function AdminDashboard({
         setMusicFeedback('Canción agregada al recorrido en bucle.');
         await onMuseumUpdated();
       }
-    } catch {
-      setMusicFeedback('Error de red al subir la canción.');
+    } catch (err) {
+      setMusicFeedback(err instanceof Error ? err.message : 'Error de red al subir la canción.');
     } finally {
       setMusicSaving(false);
+      setMusicProgress(null);
     }
   };
 
@@ -641,7 +696,7 @@ export function AdminDashboard({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 space-y-2">
                 <p className="text-xs uppercase tracking-wider text-[#9C9284] mb-2">
-                  Selecciona un estante del museo (01–10)
+                  Selecciona un estante del museo (01–{String(shelves.length).padStart(2, '0')})
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-2 gap-2.5">
                   {shelves.map((shelf) => {
@@ -707,11 +762,12 @@ export function AdminDashboard({
                   <div className="bg-[#0B0A08] rounded-xl border border-white/10 p-3 flex items-center gap-4">
                     <div className="w-28 h-20 rounded-lg bg-[#1A1713] overflow-hidden flex items-center justify-center shrink-0">
                       {shelfFile && shelfPreviewUrl ? (
-                        shelfFile.type.startsWith('video/') ? (
+                        isVideoFile(shelfFile) ? (
                           <video
                             src={shelfPreviewUrl}
                             muted
                             playsInline
+                            preload="metadata"
                             className="w-full h-full object-cover bg-black"
                           />
                         ) : (
@@ -733,6 +789,7 @@ export function AdminDashboard({
                           src={appendMediaAccessParam(selectedShelf.mediaUrl, null, adminToken) || selectedShelf.mediaUrl}
                           muted
                           playsInline
+                          preload="metadata"
                           className="w-full h-full object-cover bg-black"
                         />
                       ) : (
@@ -750,8 +807,12 @@ export function AdminDashboard({
                       <input
                         id="shelf-file-input"
                         type="file"
-                        accept="image/*,video/*"
-                        onChange={(e) => setShelfFile(e.target.files?.[0] || null)}
+                        accept="image/*,video/*,.heic,.heif,.mov,.mkv,.m4v"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] || null;
+                          setShelfFile(f);
+                          e.target.value = '';
+                        }}
                         className="sr-only"
                       />
                       <p className="text-xs text-[#9C9284] mt-1.5 truncate">
@@ -842,7 +903,11 @@ export function AdminDashboard({
                     disabled={shelfSaving}
                     className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#D9B97E] hover:bg-[#E4C792] disabled:opacity-60 text-[#14110E] font-semibold text-sm transition-colors cursor-pointer"
                   >
-                    {shelfSaving ? 'Guardando en el museo…' : 'Guardar en Estante'}
+                    {shelfSaving
+                      ? shelfProgress !== null
+                        ? `Subiendo archivo (${shelfProgress}%)…`
+                        : 'Guardando en el museo…'
+                      : 'Guardar en Estante'}
                   </button>
                 </form>
               )}
@@ -913,8 +978,12 @@ export function AdminDashboard({
                   <input
                     id="cinema-video-input"
                     type="file"
-                    accept="video/*"
-                    onChange={(e) => setCinemaFile(e.target.files?.[0] || null)}
+                    accept="video/*,.mov,.mkv,.m4v"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setCinemaFile(f);
+                      e.target.value = '';
+                    }}
                     className="sr-only"
                   />
                   {cinemaFile && (
@@ -966,7 +1035,11 @@ export function AdminDashboard({
                 disabled={cinemaSaving}
                 className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#D9B97E] hover:bg-[#E4C792] disabled:opacity-60 text-[#14110E] font-semibold text-sm cursor-pointer"
               >
-                {cinemaSaving ? 'Subiendo y guardando…' : 'Guardar en Sala Negra'}
+                {cinemaSaving
+                  ? cinemaProgress !== null
+                    ? `Subiendo video (${cinemaProgress}%)…`
+                    : 'Subiendo y guardando…'
+                  : 'Guardar en Sala Negra'}
               </button>
             </form>
           )}
@@ -983,7 +1056,7 @@ export function AdminDashboard({
                     Música Ambiental del Recorrido
                   </h3>
                   <p className="text-sm text-[#B8AE9F] mt-1">
-                    Las canciones suenan en secuencia y se repiten automáticamente durante todo el recorrido, excepto dentro de la Sala Negra.
+                    Las canciones suenan en secuencia con volumen suave al 50% y se repiten automáticamente durante todo el recorrido, excepto dentro de la Sala Negra.
                   </p>
                 </div>
 
@@ -1035,7 +1108,11 @@ export function AdminDashboard({
                       id="music-file-input"
                       type="file"
                       accept="audio/*"
-                      onChange={(e) => setTrackFile(e.target.files?.[0] || null)}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        setTrackFile(f);
+                        e.target.value = '';
+                      }}
                       className="sr-only"
                     />
                     {trackFile && (
@@ -1050,7 +1127,11 @@ export function AdminDashboard({
                     disabled={musicSaving}
                     className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#D9B97E] hover:bg-[#E4C792] disabled:opacity-60 text-[#14110E] font-semibold text-sm cursor-pointer shrink-0"
                   >
-                    {musicSaving ? 'Subiendo…' : 'Agregar Canción'}
+                    {musicSaving
+                      ? musicProgress !== null
+                        ? `Subiendo (${musicProgress}%)…`
+                        : 'Subiendo…'
+                      : 'Agregar Canción'}
                   </button>
                 </div>
 
