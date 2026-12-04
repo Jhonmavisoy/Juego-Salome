@@ -18,6 +18,19 @@ import {
   X,
 } from 'lucide-react';
 import { appendMediaAccessParam } from '../lib/museumLogic';
+import {
+  clearLocalVisitors,
+  deleteLocalComment,
+  fetchWithTimeout,
+  generateClientQrBundle,
+  getLocalComments,
+  getLocalVisitors,
+  isJsonContent,
+  isOfflineAdminToken,
+  loginAdminWithFallback,
+  updateLocalPasscode,
+  verifyOfflineOrServerAuthStatus,
+} from '../lib/offlineBridge';
 import type {
   AdminAuthStatus,
   CinemaConfig,
@@ -63,6 +76,17 @@ function uploadFormWithProgress(
       }
     };
     xhr.onload = () => {
+      const contentType = (xhr.getResponseHeader('content-type') || '').toLowerCase();
+      if (contentType && !contentType.includes('application/json')) {
+        resolve({
+          status: xhr.status === 200 ? 503 : xhr.status,
+          data: {
+            error:
+              'El servidor de carga no está disponible en modo estático. Los archivos en /public/multimedia/ siguen funcionando en HTTPS.',
+          },
+        });
+        return;
+      }
       let parsed: Record<string, unknown> = {};
       try {
         parsed = xhr.responseText ? (JSON.parse(xhr.responseText) as Record<string, unknown>) : {};
@@ -178,17 +202,8 @@ export function AdminDashboard({
   }, [cinema]);
 
   const fetchAuthStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/status');
-      const data = (await res.json()) as AdminAuthStatus;
-      setAuthStatus(data);
-    } catch {
-      setAuthStatus({
-        passcodeConfigured: true,
-        needsFirstRunSetup: false,
-        usingEnvPasscode: false,
-      });
-    }
+    const data = await verifyOfflineOrServerAuthStatus();
+    setAuthStatus(data);
   }, []);
 
   useEffect(() => {
@@ -199,33 +214,56 @@ export function AdminDashboard({
     setAdminComments(comments);
   }, [comments]);
 
+  const offlineMode = isOfflineAdminToken(adminToken);
+
   const fetchQrAndVisitors = useCallback(async () => {
     if (!adminToken) return;
     setLoadingVisitors(true);
     try {
+      if (isOfflineAdminToken(adminToken)) {
+        const localQr = await generateClientQrBundle();
+        setQrInfo({ guestUrl: localQr.guestUrl, qrDataUrl: localQr.qrDataUrl });
+        setVisitors(getLocalVisitors());
+        setAdminComments(getLocalComments(true));
+        return;
+      }
+
       const headers = { Authorization: `Bearer ${adminToken}` };
       const [qrRes, visRes, comRes] = await Promise.all([
-        fetch('/api/admin/qr', { headers }),
-        fetch('/api/admin/visitors', { headers }),
-        fetch('/api/admin/comments', { headers }),
+        fetchWithTimeout('/api/admin/qr', { headers }, 3500),
+        fetchWithTimeout('/api/admin/visitors', { headers }, 3500),
+        fetchWithTimeout('/api/admin/comments', { headers }, 3500),
       ]);
       if (qrRes.status === 401 || visRes.status === 401 || comRes.status === 401) {
         onLogout();
         return;
       }
-      if (qrRes.ok) {
+
+      if (qrRes.ok && isJsonContent(qrRes)) {
         setQrInfo(await qrRes.json());
+      } else {
+        const localQr = await generateClientQrBundle();
+        setQrInfo({ guestUrl: localQr.guestUrl, qrDataUrl: localQr.qrDataUrl });
       }
-      if (visRes.ok) {
+
+      if (visRes.ok && isJsonContent(visRes)) {
         const vData = await visRes.json();
         setVisitors(vData.visitors || []);
+      } else {
+        setVisitors(getLocalVisitors());
       }
-      if (comRes.ok) {
+
+      if (comRes.ok && isJsonContent(comRes)) {
         const cData = await comRes.json();
         setAdminComments(cData.comments || []);
+      } else {
+        setAdminComments(getLocalComments(true));
       }
     } catch {
-      // Ignore transient refresh error
+      const localQr = await generateClientQrBundle();
+      setQrInfo({ guestUrl: localQr.guestUrl, qrDataUrl: localQr.qrDataUrl });
+      setVisitors(getLocalVisitors());
+      setAdminComments(getLocalComments(true));
     } finally {
       setLoadingVisitors(false);
     }
@@ -247,25 +285,19 @@ export function AdminDashboard({
     setAuthError('');
     setAuthLoading(true);
     try {
-      const endpoint = authStatus?.needsFirstRunSetup
-        ? '/api/admin/setup'
-        : '/api/admin/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: code }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'No se pudo iniciar sesión.');
-        setAuthLoading(false);
+      const result = await loginAdminWithFallback(
+        code,
+        Boolean(authStatus?.needsFirstRunSetup),
+      );
+      if (!result.ok) {
+        setAuthError(result.error);
         return;
       }
       setPasscodeInput('');
-      onAuthenticated(data.token as string);
+      onAuthenticated(result.token);
       await fetchAuthStatus();
     } catch {
-      setAuthError('Error de conexión con el servidor.');
+      setAuthError('Error al verificar la clave.');
     } finally {
       setAuthLoading(false);
     }
@@ -274,6 +306,12 @@ export function AdminDashboard({
   const handleSaveShelf = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adminToken || !selectedShelf) return;
+    if (isOfflineAdminToken(adminToken)) {
+      setShelfFeedback(
+        'En modo estático sin servidor no se pueden subir archivos nuevos, pero toda la colección de /multimedia/ permanece visible.',
+      );
+      return;
+    }
     setShelfSaving(true);
     setShelfProgress(shelfFile ? 0 : null);
     setShelfFeedback('');
@@ -317,10 +355,14 @@ export function AdminDashboard({
 
   const handleClearShelf = async () => {
     if (!adminToken || !selectedShelf) return;
+    if (isOfflineAdminToken(adminToken)) {
+      setShelfFeedback('Requiere servidor activo para modificar estantes permanentes.');
+      return;
+    }
     setShelfSaving(true);
     setShelfFeedback('');
     try {
-      const res = await fetch(`/api/admin/shelves/${selectedShelf.slotIndex}`, {
+      const res = await fetchWithTimeout(`/api/admin/shelves/${selectedShelf.slotIndex}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
       });
@@ -328,7 +370,7 @@ export function AdminDashboard({
         onLogout();
         return;
       }
-      if (res.ok) {
+      if (res.ok && isJsonContent(res)) {
         setShelfFile(null);
         setShelfFeedback('Estante liberado correctamente.');
         await onMuseumUpdated();
@@ -341,6 +383,12 @@ export function AdminDashboard({
   const handleSaveCinema = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adminToken) return;
+    if (isOfflineAdminToken(adminToken)) {
+      setCinemaFeedback(
+        'En modo estático sin servidor no se pueden subir videos nuevos; el video actual de /multimedia/ sigue activo.',
+      );
+      return;
+    }
     setCinemaSaving(true);
     setCinemaProgress(cinemaFile ? 0 : null);
     setCinemaFeedback('');
@@ -381,13 +429,17 @@ export function AdminDashboard({
 
   const handleClearCinema = async () => {
     if (!adminToken) return;
+    if (isOfflineAdminToken(adminToken)) {
+      setCinemaFeedback('Requiere servidor activo para modificar la Sala Negra.');
+      return;
+    }
     setCinemaSaving(true);
     try {
-      const res = await fetch('/api/admin/cinema', {
+      const res = await fetchWithTimeout('/api/admin/cinema', {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      if (res.ok) {
+      if (res.ok && isJsonContent(res)) {
         setCinemaFile(null);
         setCinemaFeedback('Video de Sala Negra eliminado.');
         await onMuseumUpdated();
@@ -401,6 +453,12 @@ export function AdminDashboard({
     e.preventDefault();
     if (!adminToken || !trackFile) {
       setMusicFeedback('Selecciona una canción de tu dispositivo primero.');
+      return;
+    }
+    if (isOfflineAdminToken(adminToken)) {
+      setMusicFeedback(
+        'En modo estático sin servidor no se pueden subir pistas nuevas; la música de /multimedia/ sigue sonando en bucle.',
+      );
       return;
     }
     setMusicSaving(true);
@@ -443,12 +501,12 @@ export function AdminDashboard({
   };
 
   const handleDeleteTrack = async (id: string) => {
-    if (!adminToken) return;
-    const res = await fetch(`/api/admin/music/${encodeURIComponent(id)}`, {
+    if (!adminToken || isOfflineAdminToken(adminToken)) return;
+    const res = await fetchWithTimeout(`/api/admin/music/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${adminToken}` },
     });
-    if (res.ok) {
+    if (res.ok && isJsonContent(res)) {
       await onMuseumUpdated();
     }
   };
@@ -468,17 +526,25 @@ export function AdminDashboard({
     if (!adminToken) return;
     setRegeneratingQr(true);
     try {
-      const res = await fetch('/api/admin/qr/regenerate', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (res.status === 401) {
-        onLogout();
-        return;
+      if (!isOfflineAdminToken(adminToken)) {
+        const res = await fetchWithTimeout('/api/admin/qr/regenerate', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        });
+        if (res.status === 401) {
+          onLogout();
+          return;
+        }
+        if (res.ok && isJsonContent(res)) {
+          setQrInfo(await res.json());
+          return;
+        }
       }
-      if (res.ok) {
-        setQrInfo(await res.json());
-      }
+      const localQr = await generateClientQrBundle();
+      setQrInfo({ guestUrl: localQr.guestUrl, qrDataUrl: localQr.qrDataUrl });
+    } catch {
+      const localQr = await generateClientQrBundle();
+      setQrInfo({ guestUrl: localQr.guestUrl, qrDataUrl: localQr.qrDataUrl });
     } finally {
       setRegeneratingQr(false);
     }
@@ -486,28 +552,50 @@ export function AdminDashboard({
 
   const handleClearVisitors = async () => {
     if (!adminToken) return;
-    const res = await fetch('/api/admin/visitors', {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
-    if (res.ok) {
+    if (isOfflineAdminToken(adminToken)) {
+      clearLocalVisitors();
+      setVisitors([]);
+      return;
+    }
+    try {
+      const res = await fetchWithTimeout('/api/admin/visitors', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      if (res.ok && isJsonContent(res)) {
+        setVisitors([]);
+      }
+    } catch {
+      clearLocalVisitors();
       setVisitors([]);
     }
   };
 
   const handleDeleteComment = async (id: string) => {
     if (!adminToken) return;
-    const res = await fetch(`/api/admin/comments/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
-    if (res.status === 401) {
-      onLogout();
+    if (isOfflineAdminToken(adminToken)) {
+      const next = deleteLocalComment(id);
+      setAdminComments(next);
+      await onMuseumUpdated();
       return;
     }
-    if (res.ok) {
-      const data = await res.json();
-      setAdminComments(data.comments || []);
+    try {
+      const res = await fetchWithTimeout(`/api/admin/comments/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      if (res.status === 401) {
+        onLogout();
+        return;
+      }
+      if (res.ok && isJsonContent(res)) {
+        const data = await res.json();
+        setAdminComments(data.comments || []);
+        await onMuseumUpdated();
+      }
+    } catch {
+      const next = deleteLocalComment(id);
+      setAdminComments(next);
       await onMuseumUpdated();
     }
   };
@@ -515,20 +603,43 @@ export function AdminDashboard({
   const handleChangePasscode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adminToken) return;
-    const res = await fetch('/api/admin/change-passcode', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({ newPasscode: newPasscode.trim() }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setPasscodeMessage(data.error || 'No se pudo actualizar.');
-    } else {
+    const clean = newPasscode.trim();
+    if (clean.length < 4) {
+      setPasscodeMessage('La nueva clave debe tener al menos 4 caracteres.');
+      return;
+    }
+    if (isOfflineAdminToken(adminToken)) {
+      updateLocalPasscode(clean);
       setNewPasscode('');
-      setPasscodeMessage('Clave actualizada correctamente.');
+      setPasscodeMessage('Clave local actualizada correctamente.');
+      return;
+    }
+    try {
+      const res = await fetchWithTimeout('/api/admin/change-passcode', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ newPasscode: clean }),
+      });
+      if (isJsonContent(res)) {
+        const data = await res.json();
+        if (!res.ok) {
+          setPasscodeMessage(data.error || 'No se pudo actualizar.');
+        } else {
+          setNewPasscode('');
+          setPasscodeMessage('Clave actualizada correctamente.');
+        }
+        return;
+      }
+      updateLocalPasscode(clean);
+      setNewPasscode('');
+      setPasscodeMessage('Clave local actualizada correctamente.');
+    } catch {
+      updateLocalPasscode(clean);
+      setNewPasscode('');
+      setPasscodeMessage('Clave local actualizada correctamente.');
     }
   };
 
@@ -644,7 +755,9 @@ export function AdminDashboard({
               Panel de Administración
             </h2>
             <p className="text-xs text-[#9C9284] truncate">
-              Gestión permanente de exhibiciones, audio, cine y acceso QR
+              {offlineMode
+                ? 'Modo estático HTTPS: colección /multimedia/, QR, invitados y comentarios locales activos'
+                : 'Gestión permanente de exhibiciones, audio, cine y acceso QR'}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">

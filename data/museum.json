@@ -5,7 +5,7 @@
     "hash": "9546f99115a378f4c9bd27e13e8afbdcc50ae4a2f615e64cc79ad45bf5987add301e50be12b0a584742782425b3c065ad8595351a7af34b9f0f18b5fbc581a92"
   },
   "guestAccessKey": "rXH7bbpft4zp",
-  "curatedSeedVersion": 1,
+  "curatedSeedVersion": 2,
   "shelves": [
     {
       "id": "shelf-0",
@@ -16,7 +16,7 @@
       "year": "2025",
       "description": "Una noche de amor haciendo tik toks",
       "mediaKind": "video",
-      "mediaUrl": "/api/media/1796353606505-485eb5a2.mp4",
+      "mediaUrl": "/multimedia/estante-01-caminata-nocturna.mp4",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:06:46.528Z"
     },
@@ -29,7 +29,7 @@
       "year": "2025",
       "description": "Te apoyaré siempre <3",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/1796353687132-d9be0f0d.png",
+      "mediaUrl": "/multimedia/estante-02-mi-jugadora.png",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:08:07.143Z"
     },
@@ -42,7 +42,7 @@
       "year": "2025",
       "description": "Un instante tierno de cariño y sonrisas compartidas bajo la calidez del momento.",
       "mediaKind": "video",
-      "mediaUrl": "/api/media/curated-03-un-beso.mp4",
+      "mediaUrl": "/multimedia/estante-03-un-beso.mp4",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -55,7 +55,7 @@
       "year": "2025",
       "description": "Tarde soleada disfrutando un cono de helado juntos, con sombrero tejido de ranita y gafas blancas.",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/curated-04-sapo-helado.jpg",
+      "mediaUrl": "/multimedia/estante-04-sapo-helado.jpg",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -68,7 +68,7 @@
       "year": "2025",
       "description": "Miradas cómplices y compañía tranquila compartiendo una salida sin prisas.",
       "mediaKind": "video",
-      "mediaUrl": "/api/media/curated-05-cita-casual.mp4",
+      "mediaUrl": "/multimedia/estante-05-cita-casual.mp4",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -81,7 +81,7 @@
       "year": "2025",
       "description": "Elegancia y complicidad bajo las luces cálidas de una velada inolvidable.",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/curated-06-boda.jpg",
+      "mediaUrl": "/multimedia/estante-06-boda.jpg",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -94,7 +94,7 @@
       "year": "2025",
       "description": "Retrato juntos frente al gran mural artístico antes de disfrutar la función.",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/curated-07-teatro.jpg",
+      "mediaUrl": "/multimedia/estante-07-teatro.jpg",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -107,7 +107,7 @@
       "year": "2025",
       "description": "Una cita llena de juego, gestos divertidos y espontaneidad que siempre saca una sonrisa.",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/curated-08-cita-casual-3.jpg",
+      "mediaUrl": "/multimedia/estante-08-cita-casual-3.jpg",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -120,7 +120,7 @@
       "year": "2025",
       "description": "Competencia musical entre luces neón tocando guitarras arcade hombro con hombro.",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/curated-09-juego-guitarras.jpeg",
+      "mediaUrl": "/multimedia/estante-09-juego-guitarras.jpeg",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -133,7 +133,7 @@
       "year": "2025",
       "description": "La paz de estar cerca, sin poses, guardando un recuerdo sencillo y verdadero.",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/curated-10-cita-casual-2.jpeg",
+      "mediaUrl": "/multimedia/estante-10-cita-casual-2.jpeg",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -146,7 +146,7 @@
       "year": "2025",
       "description": "Protegiendo entre las manos a un pequeño pichón bajo el cielo azul, un gesto de ternura compartida.",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/curated-11-cuidamos-pichon.png",
+      "mediaUrl": "/multimedia/estante-11-cuidamos-pichon.png",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -159,7 +159,7 @@
       "year": "2025",
       "description": "Excursión entre la neblina de la montaña y los frailejones junto a su familia.",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/curated-12-familia.png",
+      "mediaUrl": "/multimedia/estante-12-familia.png",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:28:18.215Z"
     },
@@ -172,7 +172,7 @@
       "year": "2025",
       "description": "Festejo especial con pastel temático de corazón y momentos dulces para recordar.",
       "mediaKind": "photo",
-      "mediaUrl": "/api/media/1796354966135-65ee080a.png",
+      "mediaUrl": "/multimedia/estante-13-cumpleanos.png",
       "isDefaultSeed": false,
       "updatedAt": "2026-12-04T03:29:26.153Z"
     }
@@ -180,7 +180,7 @@
   "cinema": {
     "title": "Recuerdos — Nuestra Historia",
     "description": "«A veces te extraño, y sonrío al recordar.» Proyección especial de nuestros momentos juntos en la Sala Negra.",
-    "videoUrl": "/api/media/curated-sala-negra-recuerdos.mp4",
+    "videoUrl": "/multimedia/sala-negra-recuerdos.mp4",
     "updatedAt": "2026-12-04T03:28:18.215Z"
   },
   "music": [
@@ -188,8 +188,8 @@
       "id": "curated-track-1",
       "title": "Aunque no sea conmigo",
       "artist": "Enrique Bunbury (2018 Remaster)",
-      "audioUrl": "/api/media/curated-aunque-no-sea-conmigo.mp3",
-      "addedAt": "2026-12-04T03:28:18.215Z"
+      "audioUrl": "/multimedia/musica-aunque-no-sea-conmigo.mp3",
+      "addedAt": "2026-12-04T13:06:32.885Z"
     }
   ],
   "visitors": [],

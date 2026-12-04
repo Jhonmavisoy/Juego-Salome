@@ -1,5 +1,11 @@
 import { useState } from 'react';
 import { collectExactDeviceHints } from '../lib/deviceDetect';
+import {
+  fetchWithTimeout,
+  isJsonContent,
+  isServerlessHostDetected,
+  registerVisitorLocally,
+} from '../lib/offlineBridge';
 import type { VisitorRecord } from '../lib/museumTypes';
 
 interface GuestWelcomeModalProps {
@@ -27,35 +33,49 @@ export function GuestWelcomeModal({
     setError('');
     setSubmitting(true);
 
+    let clientHints = {};
     try {
       // Collect hardware hints silently for Admin registry ONLY — never displayed on Guest UI
-      const clientHints = await collectExactDeviceHints();
+      clientHints = await collectExactDeviceHints();
 
-      const res = await fetch('/api/visitors', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-guest-access': accessKey,
-        },
-        body: JSON.stringify({
-          name: trimmed,
-          accessKey,
-          maxTouchPoints: navigator.maxTouchPoints || 0,
-          screenWidth: window.screen?.width || window.innerWidth,
-          screenHeight: window.screen?.height || window.innerHeight,
-          clientHints,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'No pudimos registrar tu ingreso.');
-        setSubmitting(false);
+      if (isServerlessHostDetected()) {
+        onRegistered(registerVisitorLocally(trimmed, clientHints));
         return;
       }
-      onRegistered(data.visitor as VisitorRecord);
+
+      const res = await fetchWithTimeout(
+        '/api/visitors',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-guest-access': accessKey,
+          },
+          body: JSON.stringify({
+            name: trimmed,
+            accessKey,
+            maxTouchPoints: navigator.maxTouchPoints || 0,
+            screenWidth: window.screen?.width || window.innerWidth,
+            screenHeight: window.screen?.height || window.innerHeight,
+            clientHints,
+          }),
+        },
+        3000,
+      );
+      if (isJsonContent(res)) {
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || 'No pudimos registrar tu ingreso.');
+          setSubmitting(false);
+          return;
+        }
+        onRegistered(data.visitor as VisitorRecord);
+        return;
+      }
+      // Static/serverless fallback: register locally so guest tour always starts
+      onRegistered(registerVisitorLocally(trimmed, clientHints));
     } catch {
-      setError('Error de conexión. Intenta nuevamente.');
-      setSubmitting(false);
+      onRegistered(registerVisitorLocally(trimmed, clientHints));
     }
   };
 

@@ -22,6 +22,17 @@ import { MobileJoystick } from './components/MobileJoystick';
 import { PrivateAccessGate } from './components/PrivateAccessGate';
 import { collectExactDeviceHints } from './lib/deviceDetect';
 import { appendMediaAccessParam } from './lib/museumLogic';
+import {
+  addCommentLocally,
+  cacheServerMuseumState,
+  fetchWithTimeout,
+  getStaticOrCachedMuseumState,
+  isJsonContent,
+  isOfflineAdminToken,
+  isServerlessHostDetected,
+  verifyGuestKeyOffline,
+  verifyOfflineOrServerAuthStatus,
+} from './lib/offlineBridge';
 import type {
   AdminAuthStatus,
   MuseumComment,
@@ -63,21 +74,10 @@ export default function App() {
   const [accessChecked, setAccessChecked] = useState(false);
   const [accessVerified, setAccessVerified] = useState(false);
 
-  const [museum, setMuseum] = useState<MuseumPublicState>({
-    museumName: 'Museo Lumière',
-    shelves: [],
-    cinema: {
-      title: 'Sala Negra — Proyección Principal',
-      description:
-        'Espacio inmersivo acústicamente aislado para proyección de cine y videoarte.',
-      videoUrl: null,
-      updatedAt: '',
-    },
-    music: [],
-    comments: [],
-    publicUrl: '',
-  });
-  const [loading, setLoading] = useState(true);
+  const [museum, setMuseum] = useState<MuseumPublicState>(() =>
+    getStaticOrCachedMuseumState(),
+  );
+  const [loading, setLoading] = useState(false);
 
   // Guest tour registration & audio unlock
   const [guestVisitor, setGuestVisitor] = useState<VisitorRecord | null>(null);
@@ -130,15 +130,13 @@ export default function App() {
     return () => window.removeEventListener('resize', checkTouchOrMobile);
   }, []);
 
-  // Verify whether current session holds valid Admin auth or valid QR Guest Access Key
+  // Verify whether current session holds valid Admin auth or valid QR Guest Access Key (with serverless HTTPS fallback)
   useEffect(() => {
     let active = true;
     const verifyAccess = async () => {
       try {
-        const statusRes = await fetch('/api/admin/status');
-        if (statusRes.ok && active) {
-          setAuthStatus((await statusRes.json()) as AdminAuthStatus);
-        }
+        const status = await verifyOfflineOrServerAuthStatus();
+        if (active) setAuthStatus(status);
       } catch {
         // Ignore status check transient issue
       }
@@ -152,19 +150,27 @@ export default function App() {
       }
 
       if (guestMode && guestAccessKey) {
-        try {
-          const res = await fetch(
-            `/api/access/verify?acceso=${encodeURIComponent(guestAccessKey)}`,
-          );
-          if (active) {
-            setAccessVerified(res.ok);
-            setAccessChecked(true);
+        if (!isServerlessHostDetected()) {
+          try {
+            const res = await fetchWithTimeout(
+              `/api/access/verify?acceso=${encodeURIComponent(guestAccessKey)}`,
+              {},
+              3000,
+            );
+            if (isJsonContent(res)) {
+              if (active) {
+                setAccessVerified(res.ok);
+                setAccessChecked(true);
+              }
+              return;
+            }
+          } catch {
+            // Server unreachable -> verify against embedded static key
           }
-        } catch {
-          if (active) {
-            setAccessVerified(false);
-            setAccessChecked(true);
-          }
+        }
+        if (active) {
+          setAccessVerified(verifyGuestKeyOffline(guestAccessKey));
+          setAccessChecked(true);
         }
         return;
       }
@@ -188,6 +194,11 @@ export default function App() {
     if (!adminToken && !(guestMode && guestAccessKey && accessVerified)) {
       return;
     }
+    if (isOfflineAdminToken(adminToken) || isServerlessHostDetected()) {
+      setMuseum(getStaticOrCachedMuseumState());
+      setLoading(false);
+      return;
+    }
     try {
       const headers: Record<string, string> = {};
       if (adminToken) {
@@ -199,15 +210,21 @@ export default function App() {
       const query = !adminToken && guestAccessKey
         ? `?acceso=${encodeURIComponent(guestAccessKey)}`
         : '';
-      const res = await fetch(`/api/museum${query}`, { headers });
-      if (res.ok) {
-        const data = (await res.json()) as MuseumPublicState;
-        setMuseum(data);
-      } else if (res.status === 401 || res.status === 403) {
-        setAccessVerified(false);
+      const res = await fetchWithTimeout(`/api/museum${query}`, { headers }, 3500);
+      if (isJsonContent(res)) {
+        if (res.ok) {
+          const data = (await res.json()) as MuseumPublicState;
+          setMuseum(data);
+          cacheServerMuseumState(data);
+        } else if (res.status === 401 || res.status === 403) {
+          setAccessVerified(false);
+        }
+      } else {
+        setMuseum(getStaticOrCachedMuseumState());
       }
     } catch {
-      // Retain existing state if network drops
+      // Server offline / sleeping -> keep permanent /multimedia/ catalog
+      setMuseum(getStaticOrCachedMuseumState());
     } finally {
       setLoading(false);
     }
@@ -261,6 +278,11 @@ export default function App() {
     }): Promise<boolean> => {
       try {
         const clientHints = await collectExactDeviceHints();
+        if (isServerlessHostDetected() || isOfflineAdminToken(adminToken)) {
+          const nextComments = addCommentLocally({ ...payload, clientHints });
+          setMuseum((prev) => ({ ...prev, comments: nextComments }));
+          return true;
+        }
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
         };
@@ -271,37 +293,49 @@ export default function App() {
           headers['x-guest-access'] = guestAccessKey;
         }
 
-        const res = await fetch('/api/comments', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            authorName: payload.authorName,
-            message: payload.message,
-            targetType: payload.targetType,
-            slotIndex: payload.slotIndex,
-            x: payload.x ?? null,
-            z: payload.z ?? null,
-            accessKey: guestAccessKey || undefined,
-            maxTouchPoints: navigator.maxTouchPoints || 0,
-            screenWidth: window.screen?.width || window.innerWidth,
-            screenHeight: window.screen?.height || window.innerHeight,
-            clientHints,
-          }),
-        });
+        const res = await fetchWithTimeout(
+          '/api/comments',
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              authorName: payload.authorName,
+              message: payload.message,
+              targetType: payload.targetType,
+              slotIndex: payload.slotIndex,
+              x: payload.x ?? null,
+              z: payload.z ?? null,
+              accessKey: guestAccessKey || undefined,
+              maxTouchPoints: navigator.maxTouchPoints || 0,
+              screenWidth: window.screen?.width || window.innerWidth,
+              screenHeight: window.screen?.height || window.innerHeight,
+              clientHints,
+            }),
+          },
+          3500,
+        );
 
-        if (!res.ok) return false;
-        const data = await res.json();
-        if (Array.isArray(data.comments)) {
-          setMuseum((prev) => ({
-            ...prev,
-            comments: data.comments as MuseumComment[],
-          }));
-        } else {
-          await fetchMuseum();
+        if (isJsonContent(res)) {
+          if (!res.ok) return false;
+          const data = await res.json();
+          if (Array.isArray(data.comments)) {
+            setMuseum((prev) => ({
+              ...prev,
+              comments: data.comments as MuseumComment[],
+            }));
+          } else {
+            await fetchMuseum();
+          }
+          return true;
         }
+        // Fallback: save comment locally when server is offline
+        const nextComments = addCommentLocally({ ...payload, clientHints });
+        setMuseum((prev) => ({ ...prev, comments: nextComments }));
         return true;
       } catch {
-        return false;
+        const nextComments = addCommentLocally(payload);
+        setMuseum((prev) => ({ ...prev, comments: nextComments }));
+        return true;
       }
     },
     [adminToken, guestAccessKey, fetchMuseum],

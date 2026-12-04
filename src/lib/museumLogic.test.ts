@@ -123,3 +123,36 @@ test('buildGuestInviteUrl, appendMediaAccessParam, and sanitizeText format safel
   );
   assert.equal(sanitizeText('   Hola Mundo   ', 6), 'Hola M');
 });
+
+test('staticCatalog maps all 13 curated shelves, cinema, and music to permanent /multimedia/ assets', async () => {
+  const {
+    CURATED_CINEMA_DEFAULT,
+    CURATED_MULTIMEDIA_SHELVES,
+    CURATED_MUSIC_DEFAULTS,
+    STATIC_GUEST_ACCESS_KEY,
+    createStaticFallbackMuseumState,
+  } = await import('./staticCatalog.ts');
+
+  assert.equal(STATIC_GUEST_ACCESS_KEY, 'rXH7bbpft4zp');
+  assert.equal(CURATED_MULTIMEDIA_SHELVES.length, 13);
+  for (let i = 0; i < 13; i++) {
+    assert.equal(CURATED_MULTIMEDIA_SHELVES[i].slotIndex, i);
+    assert.ok(
+      CURATED_MULTIMEDIA_SHELVES[i].mediaUrl.startsWith('/multimedia/'),
+      `Shelf ${i} must point to /multimedia/`,
+    );
+    assert.ok(CURATED_MULTIMEDIA_SHELVES[i].description.length > 5);
+  }
+  assert.equal(CURATED_CINEMA_DEFAULT.videoUrl, '/multimedia/sala-negra-recuerdos.mp4');
+  assert.equal(
+    CURATED_MUSIC_DEFAULTS[0].audioUrl,
+    '/multimedia/musica-aunque-no-sea-conmigo.mp3',
+  );
+
+  const fallback = createStaticFallbackMuseumState('https://museo.example.com');
+  assert.equal(fallback.shelves.length, 13);
+  assert.equal(
+    fallback.publicUrl,
+    'https://museo.example.com/?vista=invitado&acceso=rXH7bbpft4zp',
+  );
+});

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { KeyRound, Lock, QrCode } from 'lucide-react';
+import { loginAdminWithFallback } from '../lib/offlineBridge';
 import type { AdminAuthStatus } from '../lib/museumTypes';
 
 interface PrivateAccessGateProps {
@@ -29,25 +30,14 @@ export function PrivateAccessGate({
     }
     setError('');
     setLoading(true);
-    try {
-      const endpoint = isSetup ? '/api/admin/setup' : '/api/admin/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: code }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Clave incorrecta.');
-        setLoading(false);
-        return;
-      }
-      setPasscode('');
-      onAdminAuthenticated(data.token as string);
-    } catch {
-      setError('Error de conexión con el servidor.');
+    const result = await loginAdminWithFallback(code, isSetup);
+    if (!result.ok) {
+      setError(result.error);
       setLoading(false);
+      return;
     }
+    setPasscode('');
+    onAdminAuthenticated(result.token);
   };
 
   return (

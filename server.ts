@@ -11,6 +11,12 @@ import {
   parseDeviceInfo,
   sanitizeText,
 } from './src/lib/museumLogic.ts';
+import {
+  CURATED_CINEMA_DEFAULT,
+  CURATED_MULTIMEDIA_SHELVES,
+  CURATED_MUSIC_DEFAULTS,
+  STATIC_GUEST_ACCESS_KEY,
+} from './src/lib/staticCatalog.ts';
 import type {
   AdminAuthStatus,
   CinemaConfig,
@@ -75,176 +81,6 @@ function generateGuestAccessKey(): string {
   return crypto.randomBytes(9).toString('base64url');
 }
 
-const AISTUDIO_ASSETS_DIR = path.resolve(process.cwd(), 'public', 'assets', 'aistudio');
-
-interface CuratedShelfSeed {
-  slotIndex: number;
-  sourceFile: string;
-  destFile: string;
-  mediaKind: MediaKind;
-  title: string;
-  author: string;
-  year: string;
-  description: string;
-}
-
-const CURATED_SHELF_SEEDS: CuratedShelfSeed[] = [
-  {
-    slotIndex: 0,
-    sourceFile: 'Video_denoche_cff645aa.mp4',
-    destFile: 'curated-01-caminata-nocturna.mp4',
-    mediaKind: 'video',
-    title: 'Caminata nocturna',
-    author: 'Salome',
-    year: '2025',
-    description: 'Una noche de amor haciendo tik toks',
-  },
-  {
-    slotIndex: 1,
-    sourceFile: 'Basquet_a29d7274.png',
-    destFile: 'curated-02-mi-jugadora.png',
-    mediaKind: 'photo',
-    title: 'Mi jugadora #1',
-    author: 'Jhon',
-    year: '2025',
-    description: 'Te apoyaré siempre <3',
-  },
-  {
-    slotIndex: 2,
-    sourceFile: 'un_beso_07647f74.mp4',
-    destFile: 'curated-03-un-beso.mp4',
-    mediaKind: 'video',
-    title: 'Un Beso Robado',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Un instante tierno de cariño y sonrisas compartidas bajo la calidez del momento.',
-  },
-  {
-    slotIndex: 3,
-    sourceFile: 'Sapo_308eca96.jpg',
-    destFile: 'curated-04-sapo-helado.jpg',
-    mediaKind: 'photo',
-    title: 'Helado y Sombrero de Ranita',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Tarde soleada disfrutando un cono de helado juntos, con sombrero tejido de ranita y gafas blancas.',
-  },
-  {
-    slotIndex: 4,
-    sourceFile: 'cita_casual_0eb7edc9.mp4',
-    destFile: 'curated-05-cita-casual.mp4',
-    mediaKind: 'video',
-    title: 'Nuestra Cita Casual',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Miradas cómplices y compañía tranquila compartiendo una salida sin prisas.',
-  },
-  {
-    slotIndex: 5,
-    sourceFile: 'Boda_b5a910d4.jpg',
-    destFile: 'curated-06-boda.jpg',
-    mediaKind: 'photo',
-    title: 'Noche de Gala',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Elegancia y complicidad bajo las luces cálidas de una velada inolvidable.',
-  },
-  {
-    slotIndex: 6,
-    sourceFile: 'Teatro_9bc0d4b5.jpg',
-    destFile: 'curated-07-teatro.jpg',
-    mediaKind: 'photo',
-    title: 'Tarde en el Teatro',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Retrato juntos frente al gran mural artístico antes de disfrutar la función.',
-  },
-  {
-    slotIndex: 7,
-    sourceFile: 'cita_casual_3_f00487b7.jpg',
-    destFile: 'curated-08-cita-casual-3.jpg',
-    mediaKind: 'photo',
-    title: 'Risas y Maquillaje',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Una cita llena de juego, gestos divertidos y espontaneidad que siempre saca una sonrisa.',
-  },
-  {
-    slotIndex: 8,
-    sourceFile: 'Juego_Guitarras_a802bca5.jpeg',
-    destFile: 'curated-09-juego-guitarras.jpeg',
-    mediaKind: 'photo',
-    title: 'Duelo de Guitarras',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Competencia musical entre luces neón tocando guitarras arcade hombro con hombro.',
-  },
-  {
-    slotIndex: 9,
-    sourceFile: 'cita_casual_2_e63641bc.jpeg',
-    destFile: 'curated-10-cita-casual-2.jpeg',
-    mediaKind: 'photo',
-    title: 'Momento de Calma',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'La paz de estar cerca, sin poses, guardando un recuerdo sencillo y verdadero.',
-  },
-  {
-    slotIndex: 10,
-    sourceFile: 'cuidamos_un_pichon_3b15b399.png',
-    destFile: 'curated-11-cuidamos-pichon.png',
-    mediaKind: 'photo',
-    title: 'Cuidando a un Pichón',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Protegiendo entre las manos a un pequeño pichón bajo el cielo azul, un gesto de ternura compartida.',
-  },
-  {
-    slotIndex: 11,
-    sourceFile: 'familia_de_ella_7f3e3e6f.png',
-    destFile: 'curated-12-familia.png',
-    mediaKind: 'photo',
-    title: 'En el Páramo en Familia',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Excursión entre la neblina de la montaña y los frailejones junto a su familia.',
-  },
-  {
-    slotIndex: 12,
-    sourceFile: 'cumplea_os_e19e6fef.png',
-    destFile: 'curated-13-cumpleanos.png',
-    mediaKind: 'photo',
-    title: 'Celebración de Cumpleaños',
-    author: 'Jhon & Salomé',
-    year: '2025',
-    description:
-      'Festejo especial con pastel temático de corazón y momentos dulces para recordar.',
-  },
-];
-
-function copyCuratedAssetToUploads(sourceFile: string, destFile: string): string | null {
-  const srcPath = path.join(AISTUDIO_ASSETS_DIR, sourceFile);
-  const destPath = path.join(UPLOADS_DIR, destFile);
-  if (fs.existsSync(destPath)) {
-    return `/api/media/${destFile}`;
-  }
-  if (fs.existsSync(srcPath)) {
-    fs.copyFileSync(srcPath, destPath);
-    return `/api/media/${destFile}`;
-  }
-  return null;
-}
-
 function makeEmptyShelf(slotIndex: number, now: string): ShelfExhibit {
   const num = String(slotIndex + 1).padStart(2, '0');
   return {
@@ -262,18 +98,33 @@ function makeEmptyShelf(slotIndex: number, now: string): ShelfExhibit {
   };
 }
 
+function isLegacyCuratedUploadUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  return (
+    url.startsWith('/src/assets/images/') ||
+    url.startsWith('/api/media/curated-') ||
+    url === '/api/media/1796353606505-485eb5a2.mp4' ||
+    url === '/api/media/1796353687132-d9be0f0d.png' ||
+    url === '/api/media/1796354966135-65ee080a.png'
+  );
+}
+
 function applyCuratedCollectionSeed(data: PersistedMuseumData): PersistedMuseumData {
   const now = new Date().toISOString();
   const nextShelves: ShelfExhibit[] = [];
 
   for (let i = 0; i < SHELF_COUNT; i++) {
     const existing = data.shelves[i];
-    const hasCustomUpload =
+    const seed = CURATED_MULTIMEDIA_SHELVES[i];
+
+    // If user later uploaded a genuinely new runtime file (not one of the seeded assets), keep it intact
+    const hasNewRuntimeUpload =
       Boolean(existing?.mediaUrl) &&
       existing.mediaUrl!.startsWith('/api/media/') &&
-      !existing.isDefaultSeed;
+      !existing.isDefaultSeed &&
+      !isLegacyCuratedUploadUrl(existing.mediaUrl);
 
-    if (hasCustomUpload) {
+    if (hasNewRuntimeUpload) {
       nextShelves.push({
         ...existing,
         id: `shelf-${i}`,
@@ -283,69 +134,53 @@ function applyCuratedCollectionSeed(data: PersistedMuseumData): PersistedMuseumD
       continue;
     }
 
-    const seed = CURATED_SHELF_SEEDS[i];
     if (seed) {
-      const copiedUrl = copyCuratedAssetToUploads(seed.sourceFile, seed.destFile);
-      if (copiedUrl) {
-        nextShelves.push({
-          id: `shelf-${i}`,
-          slotIndex: i,
-          label: `Estante ${String(i + 1).padStart(2, '0')}`,
-          title: seed.title,
-          author: seed.author,
-          year: seed.year,
-          description: seed.description,
-          mediaKind: seed.mediaKind,
-          mediaUrl: copiedUrl,
-          isDefaultSeed: false,
-          updatedAt: now,
-        });
-        continue;
-      }
+      // Migrate URL to permanent /multimedia/ while preserving any custom title/author/year/description
+      const keepCustomMeta = Boolean(existing?.mediaUrl) && !existing.isDefaultSeed;
+      nextShelves.push({
+        id: `shelf-${i}`,
+        slotIndex: i,
+        label: `Estante ${String(i + 1).padStart(2, '0')}`,
+        title: keepCustomMeta && existing.title ? existing.title : seed.title,
+        author: keepCustomMeta ? existing.author : seed.author,
+        year: keepCustomMeta ? existing.year : seed.year,
+        description: keepCustomMeta && existing.description ? existing.description : seed.description,
+        mediaKind: seed.mediaKind,
+        mediaUrl: seed.mediaUrl,
+        isDefaultSeed: false,
+        updatedAt: existing?.updatedAt || now,
+      });
+      continue;
     }
 
     nextShelves.push(existing || makeEmptyShelf(i, now));
   }
 
   let nextCinema = data.cinema;
-  if (!nextCinema.videoUrl) {
-    const cinemaUrl = copyCuratedAssetToUploads(
-      'Recuerdos___versi_n_aproximada_d96cb352.mp4',
-      'curated-sala-negra-recuerdos.mp4',
-    );
-    if (cinemaUrl) {
-      nextCinema = {
-        title: 'Recuerdos — Nuestra Historia',
-        description:
-          '«A veces te extraño, y sonrío al recordar.» Proyección especial de nuestros momentos juntos en la Sala Negra.',
-        videoUrl: cinemaUrl,
-        updatedAt: now,
-      };
-    }
+  if (!nextCinema.videoUrl || isLegacyCuratedUploadUrl(nextCinema.videoUrl)) {
+    nextCinema = {
+      title: nextCinema.title && !nextCinema.title.includes('Proyección Principal')
+        ? nextCinema.title
+        : CURATED_CINEMA_DEFAULT.title,
+      description: nextCinema.description && nextCinema.videoUrl
+        ? nextCinema.description
+        : CURATED_CINEMA_DEFAULT.description,
+      videoUrl: CURATED_CINEMA_DEFAULT.videoUrl,
+      updatedAt: nextCinema.updatedAt || now,
+    };
   }
 
   let nextMusic = data.music;
-  if (nextMusic.length === 0) {
-    const songUrl = copyCuratedAssetToUploads(
-      'Aunque_no_sea_conmigo__2018_Remaster__ff753905.mp3',
-      'curated-aunque-no-sea-conmigo.mp3',
-    );
-    if (songUrl) {
-      nextMusic = [
-        {
-          id: 'curated-track-1',
-          title: 'Aunque no sea conmigo',
-          artist: 'Enrique Bunbury (2018 Remaster)',
-          audioUrl: songUrl,
-          addedAt: now,
-        },
-      ];
-    }
+  if (
+    nextMusic.length === 0 ||
+    nextMusic.every((t) => isLegacyCuratedUploadUrl(t.audioUrl))
+  ) {
+    nextMusic = CURATED_MUSIC_DEFAULTS.map((t) => ({ ...t, addedAt: now }));
   }
 
   return {
     ...data,
-    curatedSeedVersion: 1,
+    curatedSeedVersion: 2,
     shelves: nextShelves,
     cinema: nextCinema,
     music: nextMusic,
@@ -362,7 +197,7 @@ function createDefaultMuseumData(): PersistedMuseumData {
   const base: PersistedMuseumData = {
     museumName: 'Museo Lumière',
     adminCredential: null,
-    guestAccessKey: generateGuestAccessKey(),
+    guestAccessKey: STATIC_GUEST_ACCESS_KEY || generateGuestAccessKey(),
     curatedSeedVersion: 0,
     shelves: emptyShelves,
     cinema: {
@@ -431,7 +266,7 @@ function loadMuseumData(): PersistedMuseumData {
         comments: Array.isArray(parsed.comments) ? parsed.comments : [],
       };
 
-      const needsSeed = loaded.curatedSeedVersion !== 1;
+      const needsSeed = (loaded.curatedSeedVersion || 0) < 2;
       if (needsSeed) {
         loaded = applyCuratedCollectionSeed(loaded);
       }
@@ -592,6 +427,25 @@ function requireMuseumAccess(req: Request, res: Response, next: NextFunction): v
 }
 
 function resolvePublicOrigin(req: Request): string {
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const rawHostHeader = req.headers['x-forwarded-host'] || req.headers.host;
+  const host = Array.isArray(rawHostHeader)
+    ? rawHostHeader[0]
+    : typeof rawHostHeader === 'string'
+      ? rawHostHeader.split(',')[0].trim()
+      : '';
+
+  if (host) {
+    const isLocal = /^localhost(?::|$)|^127\.0\.0\.1(?::|$)/i.test(host);
+    const proto =
+      typeof protoHeader === 'string' && protoHeader.length > 0
+        ? protoHeader.split(',')[0].trim()
+        : isLocal
+          ? req.protocol
+          : 'https';
+    return `${proto}://${host}`;
+  }
+
   const envUrl = process.env.APP_URL?.trim();
   if (
     envUrl &&
@@ -600,14 +454,7 @@ function resolvePublicOrigin(req: Request): string {
   ) {
     return envUrl.replace(/\/+$/, '');
   }
-  const protoHeader = req.headers['x-forwarded-proto'];
-  const proto =
-    typeof protoHeader === 'string' && protoHeader.length > 0
-      ? protoHeader.split(',')[0].trim()
-      : req.protocol;
-  const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
-  const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader.split(',')[0].trim();
-  return `${proto}://${host}`;
+  return `http://localhost:${PORT}`;
 }
 
 function deleteUploadedFileIfOwned(mediaUrl: string | null | undefined): void {

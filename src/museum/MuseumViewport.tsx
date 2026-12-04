@@ -9,6 +9,10 @@ import {
   isInsideBlackRoom,
 } from '../lib/museumLogic';
 import type { CinemaConfig, MuseumComment, ShelfExhibit } from '../lib/museumTypes';
+import salonArtBotanicalUrl from '../assets/images/exhibit_botanical_glass_1796349816213.jpg';
+import salonArtBrutalistUrl from '../assets/images/exhibit_brutalist_light_1796349816397.jpg';
+import salonArtDesertUrl from '../assets/images/exhibit_desert_dunes_1796349816700.jpg';
+import salonArtNordicUrl from '../assets/images/exhibit_nordic_coast_1796349815549.jpg';
 import { createMuseumBirds } from './museumBirds';
 import {
   createCinemaStandbyTexture,
@@ -65,6 +69,15 @@ function detectSoftwareWebGL(): boolean {
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return true;
+  }
+}
+
+function shouldSetCrossOrigin(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false;
+  try {
+    return new URL(url, window.location.href).origin !== window.location.origin;
+  } catch {
+    return false;
   }
 }
 
@@ -764,10 +777,10 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
       const salonPasseGeo = new THREE.PlaneGeometry(1.06, 0.8);
       const salonArtGeo = new THREE.PlaneGeometry(0.84, 0.6);
       const salonArtUrls = [
-        '/src/assets/images/exhibit_brutalist_light_1796349816397.jpg',
-        '/src/assets/images/exhibit_nordic_coast_1796349815549.jpg',
-        '/src/assets/images/exhibit_botanical_glass_1796349816213.jpg',
-        '/src/assets/images/exhibit_desert_dunes_1796349816700.jpg',
+        salonArtBrutalistUrl,
+        salonArtNordicUrl,
+        salonArtBotanicalUrl,
+        salonArtDesertUrl,
       ];
       disposables.push(salonOuterGeo, salonPasseGeo, salonArtGeo);
 
@@ -835,7 +848,6 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
 
       const cinemaVideoEl = document.createElement('video');
       cinemaVideoEl.playsInline = true;
-      cinemaVideoEl.crossOrigin = 'anonymous';
       cinemaVideoEl.preload = 'metadata';
       cinemaVideoEl.muted = false;
       cinemaVideoEl.addEventListener('ended', () => {
@@ -890,6 +902,11 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
         if (nextCinema.videoUrl) {
           if (activeCinemaUrl !== nextCinema.videoUrl) {
             activeCinemaUrl = nextCinema.videoUrl;
+            if (shouldSetCrossOrigin(nextCinema.videoUrl)) {
+              cinemaVideoEl.crossOrigin = 'anonymous';
+            } else {
+              cinemaVideoEl.removeAttribute('crossorigin');
+            }
             cinemaVideoEl.src = nextCinema.videoUrl;
             cinemaVideoEl.load();
             if (activeCinemaTex) activeCinemaTex.dispose();
@@ -1087,28 +1104,54 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
           if (prevPlaque) prevPlaque.dispose();
 
           if (item.mediaUrl && item.mediaKind === 'photo') {
+            const mediaUrl = item.mediaUrl;
             const img = new Image();
-            img.crossOrigin = 'anonymous';
+            if (shouldSetCrossOrigin(mediaUrl)) {
+              img.crossOrigin = 'anonymous';
+            }
             img.referrerPolicy = 'no-referrer';
             img.onload = () => {
               if (disposed || node.loadGeneration !== gen) return;
-              const tex = createContainedExhibitTexture(img, false, maxAnisotropy);
-              applyNodeTexture(node, tex);
+              try {
+                const tex = createContainedExhibitTexture(img, false, maxAnisotropy);
+                applyNodeTexture(node, tex);
+              } catch {
+                texLoader.load(
+                  mediaUrl,
+                  (rawTex) => {
+                    if (disposed || node.loadGeneration !== gen) {
+                      rawTex.dispose();
+                      return;
+                    }
+                    rawTex.colorSpace = THREE.SRGBColorSpace;
+                    applyNodeTexture(node, rawTex);
+                  },
+                  undefined,
+                  () => {
+                    if (!disposed && node.loadGeneration === gen) {
+                      applyNodeTexture(node, createEmptyShelfTexture(node.slotIndex + 1));
+                    }
+                  },
+                );
+              }
             };
             img.onerror = () => {
               if (disposed || node.loadGeneration !== gen) return;
               const fallback = createEmptyShelfTexture(node.slotIndex + 1);
               applyNodeTexture(node, fallback);
             };
-            img.src = item.mediaUrl;
+            img.src = mediaUrl;
           } else if (item.mediaUrl && item.mediaKind === 'video') {
+            const mediaUrl = item.mediaUrl;
             const poster = createVideoPosterTexture(node.slotIndex + 1, item.title);
             applyNodeTexture(node, poster);
 
             const vid = document.createElement('video');
             vid.muted = true;
             vid.playsInline = true;
-            vid.crossOrigin = 'anonymous';
+            if (shouldSetCrossOrigin(mediaUrl)) {
+              vid.crossOrigin = 'anonymous';
+            }
             vid.preload = 'auto';
             node.videoPreviewEl = vid;
 
@@ -1124,11 +1167,21 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
                 return;
               }
               captured = true;
-              const tex = createContainedExhibitTexture(vid, true, maxAnisotropy);
-              applyNodeTexture(node, tex);
-              releaseShelfPreviewVideo(node);
+              try {
+                const tex = createContainedExhibitTexture(vid, true, maxAnisotropy);
+                applyNodeTexture(node, tex);
+              } catch {
+                // Keep crisp poster texture if frame draw fails
+              } finally {
+                releaseShelfPreviewVideo(node);
+              }
             };
 
+            vid.addEventListener('error', () => {
+              if (!disposed && node.loadGeneration === gen) {
+                releaseShelfPreviewVideo(node);
+              }
+            });
             vid.addEventListener('loadeddata', () => {
               if (disposed || node.loadGeneration !== gen) return;
               if (vid.duration && Number.isFinite(vid.duration) && vid.duration > 0.35) {
@@ -1140,12 +1193,24 @@ export const MuseumViewport = forwardRef<MuseumViewportHandle, MuseumViewportPro
               } else {
                 captureFrame();
               }
+              // Mobile browsers often defer frame decode until muted playback starts briefly
+              window.setTimeout(() => {
+                if (!captured && !disposed && node.loadGeneration === gen) {
+                  vid.play()
+                    .then(() => {
+                      window.setTimeout(captureFrame, 120);
+                    })
+                    .catch(() => {
+                      captureFrame();
+                    });
+                }
+              }, 260);
             });
             vid.addEventListener('seeked', captureFrame);
             vid.addEventListener('canplay', () => {
               window.setTimeout(captureFrame, 120);
             });
-            vid.src = item.mediaUrl;
+            vid.src = mediaUrl;
             vid.load();
           } else {
             const empty = createEmptyShelfTexture(node.slotIndex + 1);
