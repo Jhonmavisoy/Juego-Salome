@@ -1,0 +1,149 @@
+{
+  "museumName": "Museo Lumière",
+  "adminCredential": {
+    "salt": "bf727b3b8b5646567c086de80990e60b",
+    "hash": "9546f99115a378f4c9bd27e13e8afbdcc50ae4a2f615e64cc79ad45bf5987add301e50be12b0a584742782425b3c065ad8595351a7af34b9f0f18b5fbc581a92"
+  },
+  "guestAccessKey": "rXH7bbpft4zp",
+  "shelves": [
+    {
+      "id": "shelf-0",
+      "slotIndex": 0,
+      "label": "Estante 01",
+      "title": "Caminata nocturna",
+      "author": "Salome",
+      "year": "2025",
+      "description": "Una noche de amor haciendo tik toks",
+      "mediaKind": "video",
+      "mediaUrl": "/api/media/1796353606505-485eb5a2.mp4",
+      "isDefaultSeed": false,
+      "updatedAt": "2026-12-04T03:06:46.528Z"
+    },
+    {
+      "id": "shelf-1",
+      "slotIndex": 1,
+      "label": "Estante 02",
+      "title": "Mi jugadora #1",
+      "author": "Jhon",
+      "year": "2025",
+      "description": "Te apoyaré siempre <3",
+      "mediaKind": "photo",
+      "mediaUrl": "/api/media/1796353687132-d9be0f0d.png",
+      "isDefaultSeed": false,
+      "updatedAt": "2026-12-04T03:08:07.143Z"
+    },
+    {
+      "id": "shelf-2",
+      "slotIndex": 2,
+      "label": "Estante 03",
+      "title": "Magnolia en Ámbar",
+      "author": "Archivo Lumière",
+      "year": "2026",
+      "description": "Naturaleza muerta botánica en vidrio ahumado sobre travertino natural con iluminación lateral suave.",
+      "mediaKind": "photo",
+      "mediaUrl": "/src/assets/images/exhibit_botanical_glass_1796349816213.jpg",
+      "isDefaultSeed": true,
+      "updatedAt": "2026-12-04T02:07:58.770Z"
+    },
+    {
+      "id": "shelf-3",
+      "slotIndex": 3,
+      "label": "Estante 04",
+      "title": "Horizonte Ocre",
+      "author": "Archivo Lumière",
+      "year": "2026",
+      "description": "Vista aérea de dunas al atardecer capturando crestas geométricas entre luz cálida y sombra profunda.",
+      "mediaKind": "photo",
+      "mediaUrl": "/src/assets/images/exhibit_desert_dunes_1796349816700.jpg",
+      "isDefaultSeed": true,
+      "updatedAt": "2026-12-04T02:07:58.770Z"
+    },
+    {
+      "id": "shelf-4",
+      "slotIndex": 4,
+      "label": "Estante 05",
+      "title": "Estante 05",
+      "author": "",
+      "year": "",
+      "description": "",
+      "mediaKind": null,
+      "mediaUrl": null,
+      "isDefaultSeed": false,
+      "updatedAt": "2026-12-04T02:42:35.302Z"
+    },
+    {
+      "id": "shelf-5",
+      "slotIndex": 5,
+      "label": "Estante 06",
+      "title": "Estante 06",
+      "author": "",
+      "year": "",
+      "description": "",
+      "mediaKind": null,
+      "mediaUrl": null,
+      "isDefaultSeed": false,
+      "updatedAt": "2026-12-04T02:07:58.770Z"
+    },
+    {
+      "id": "shelf-6",
+      "slotIndex": 6,
+      "label": "Estante 07",
+      "title": "Estante 07",
+      "author": "",
+      "year": "",
+      "description": "",
+      "mediaKind": null,
+      "mediaUrl": null,
+      "isDefaultSeed": false,
+      "updatedAt": "2026-12-04T02:07:58.770Z"
+    },
+    {
+      "id": "shelf-7",
+      "slotIndex": 7,
+      "label": "Estante 08",
+      "title": "Estante 08",
+      "author": "",
+      "year": "",
+      "description": "",
+      "mediaKind": null,
+      "mediaUrl": null,
+      "isDefaultSeed": false,
+      "updatedAt": "2026-12-04T02:07:58.770Z"
+    },
+    {
+      "id": "shelf-8",
+      "slotIndex": 8,
+      "label": "Estante 09",
+      "title": "Estante 09",
+      "author": "",
+      "year": "",
+      "description": "",
+      "mediaKind": null,
+      "mediaUrl": null,
+      "isDefaultSeed": false,
+      "updatedAt": "2026-12-04T02:07:58.770Z"
+    },
+    {
+      "id": "shelf-9",
+      "slotIndex": 9,
+      "label": "Estante 10",
+      "title": "Estante 10",
+      "author": "",
+      "year": "",
+      "description": "",
+      "mediaKind": null,
+      "mediaUrl": null,
+      "isDefaultSeed": false,
+      "updatedAt": "2026-12-04T02:07:58.770Z"
+    }
+  ],
+  "cinema": {
+    "title": "Sala Negra — Proyección Principal",
+    "description": "Espacio inmersivo acústicamente aislado para proyección de cine y videoarte.",
+    "videoUrl": null,
+    "updatedAt": "2026-12-04T02:07:58.770Z"
+  },
+  "music": [],
+  "visitors": [],
+  "comments": []
+}

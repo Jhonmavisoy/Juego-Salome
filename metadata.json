@@ -1,0 +1,6 @@
+{
+  "name": "Museo Lumière",
+  "description": "Museo interactivo en 3D en primera persona de fotografía y video con sala de cine, música ambiental y panel de administración con acceso QR para invitados.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
