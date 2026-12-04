@@ -421,6 +421,10 @@ function requireMuseumAccess(req: Request, res: Response, next: NextFunction): v
     next();
     return;
   }
+  if (!guestKey && req.headers['x-root-public-entry'] === '1') {
+    next();
+    return;
+  }
   res.status(403).json({
     error: 'Acceso privado. Ingresa con tu código QR, link de invitación o clave de administrador.',
   });
@@ -622,9 +626,10 @@ async function startServer() {
     res.sendFile(resolved);
   });
 
-  // Protected museum state (only accessible with valid QR access key or Admin Bearer token)
+  // Protected museum state (only accessible with valid QR access key, root entry, or Admin Bearer token)
   app.get('/api/museum', requireMuseumAccess, (req: Request, res: Response) => {
     const isAdmin = Boolean(extractAdminToken(req) && verifyAdminToken(extractAdminToken(req)));
+    res.setHeader('x-museum-access', museumData.guestAccessKey);
     res.json(toPublicState(req, isAdmin));
   });
 

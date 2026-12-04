@@ -101,6 +101,7 @@ export default function App() {
   // Admin panel & token held in memory only
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [runtimeMediaKey, setRuntimeMediaKey] = useState<string>('');
 
   // HUD controls collapse & mobile joystick preference
   const [hudCollapsed, setHudCollapsed] = useState(false);
@@ -149,6 +150,14 @@ export default function App() {
         return;
       }
 
+      if (!guestMode) {
+        if (active) {
+          setAccessVerified(true);
+          setAccessChecked(true);
+        }
+        return;
+      }
+
       if (guestMode && guestAccessKey) {
         if (!isServerlessHostDetected()) {
           try {
@@ -188,10 +197,10 @@ export default function App() {
     };
   }, [adminToken, guestMode, guestAccessKey]);
 
-  const hasAccess = Boolean(adminToken || (guestMode && guestAccessKey && accessVerified));
+  const hasAccess = Boolean(adminToken || !guestMode || (guestAccessKey && accessVerified));
 
   const fetchMuseum = useCallback(async () => {
-    if (!adminToken && !(guestMode && guestAccessKey && accessVerified)) {
+    if (!adminToken && guestMode && !(guestAccessKey && accessVerified)) {
       return;
     }
     if (isOfflineAdminToken(adminToken) || isServerlessHostDetected()) {
@@ -206,6 +215,8 @@ export default function App() {
       }
       if (guestAccessKey) {
         headers['x-guest-access'] = guestAccessKey;
+      } else if (!guestMode) {
+        headers['x-root-public-entry'] = '1';
       }
       const query = !adminToken && guestAccessKey
         ? `?acceso=${encodeURIComponent(guestAccessKey)}`
@@ -213,6 +224,10 @@ export default function App() {
       const res = await fetchWithTimeout(`/api/museum${query}`, { headers }, 3500);
       if (isJsonContent(res)) {
         if (res.ok) {
+          const serverAccessHeader = res.headers.get('x-museum-access');
+          if (serverAccessHeader) {
+            setRuntimeMediaKey(serverAccessHeader);
+          }
           const data = (await res.json()) as MuseumPublicState;
           setMuseum(data);
           cacheServerMuseumState(data);
@@ -238,7 +253,9 @@ export default function App() {
 
   // Append access parameter (?acceso=... or ?token=...) so <img>, <video>, <audio>, and WebGL textures load securely
   const authorizedMuseum = useMemo<MuseumPublicState>(() => {
-    const activeGuestKey = guestMode ? guestAccessKey : null;
+    const activeGuestKey = guestMode
+      ? guestAccessKey
+      : runtimeMediaKey || guestAccessKey || null;
     const activeToken = adminToken;
     return {
       ...museum,
@@ -265,7 +282,7 @@ export default function App() {
           track.audioUrl,
       })),
     };
-  }, [museum, guestMode, guestAccessKey, adminToken]);
+  }, [museum, guestMode, guestAccessKey, runtimeMediaKey, adminToken]);
 
   const handleAddComment = useCallback(
     async (payload: {
@@ -291,6 +308,8 @@ export default function App() {
         }
         if (guestAccessKey) {
           headers['x-guest-access'] = guestAccessKey;
+        } else if (!guestMode) {
+          headers['x-root-public-entry'] = '1';
         }
 
         const res = await fetchWithTimeout(
@@ -462,7 +481,7 @@ export default function App() {
     );
   }
 
-  const showGuestWelcome = guestMode && !guestVisitor && !autostart;
+  const showGuestWelcome = !adminToken && !guestVisitor && !autostart && !adminOpen;
   const showJoystick = isTouchEnv || forceJoystick;
   const currentTrack =
     authorizedMuseum.music.length > 0
@@ -471,7 +490,7 @@ export default function App() {
 
   return (
     <div
-      data-view={guestMode ? 'guest' : 'admin'}
+      data-view={adminToken && !guestMode ? 'admin' : 'guest'}
       data-zone={inBlackRoom ? 'black-room' : 'gallery'}
       className="relative w-full h-full overflow-hidden bg-[#12100E] text-[#F5F1EA]"
       onPointerDown={() => {
@@ -587,21 +606,23 @@ export default function App() {
 
           {!guestMode ? (
             <>
-              <button
-                type="button"
-                onClick={() => switchToGuestView()}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-[#EAE2D3] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <QrCode className="w-4 h-4 text-[#D9B97E]" />
-                <span className="hidden sm:inline">Vista Invitado</span>
-              </button>
+              {adminToken && (
+                <button
+                  type="button"
+                  onClick={() => switchToGuestView()}
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-[#EAE2D3] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <QrCode className="w-4 h-4 text-[#D9B97E]" />
+                  <span className="hidden sm:inline">Vista Invitado</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setAdminOpen(true)}
                 className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#D9B97E] hover:bg-[#E4C792] text-[#14110E] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" />
-                <span>Admin</span>
+                <span>{adminToken ? 'Admin' : 'Ingresar como Admin'}</span>
               </button>
             </>
           ) : (
@@ -752,11 +773,14 @@ export default function App() {
           </div>
         )}
 
-      {/* Guest Welcome Menu (Strictly NO device details displayed on guest screen) */}
+      {/* Guest Welcome Menu with Admin entry option on root view (Strictly NO device details displayed) */}
       {showGuestWelcome && (
         <GuestWelcomeModal
           museumName={authorizedMuseum.museumName}
           accessKey={guestAccessKey}
+          isRootEntry={!guestMode}
+          showAdminOption={!guestMode}
+          onAdminClick={() => setAdminOpen(true)}
           onRegistered={(visitor) => {
             setGuestVisitor(visitor);
             setAudioUnlocked(true);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Lock } from 'lucide-react';
 import { collectExactDeviceHints } from '../lib/deviceDetect';
 import {
   fetchWithTimeout,
@@ -11,12 +12,18 @@ import type { VisitorRecord } from '../lib/museumTypes';
 interface GuestWelcomeModalProps {
   museumName: string;
   accessKey: string;
+  isRootEntry?: boolean;
+  showAdminOption?: boolean;
+  onAdminClick?: () => void;
   onRegistered: (visitor: VisitorRecord) => void;
 }
 
 export function GuestWelcomeModal({
   museumName,
   accessKey,
+  isRootEntry = false,
+  showAdminOption = false,
+  onAdminClick,
   onRegistered,
 }: GuestWelcomeModalProps) {
   const [name, setName] = useState('');
@@ -43,17 +50,23 @@ export function GuestWelcomeModal({
         return;
       }
 
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (accessKey) {
+        headers['x-guest-access'] = accessKey;
+      } else if (isRootEntry) {
+        headers['x-root-public-entry'] = '1';
+      }
+
       const res = await fetchWithTimeout(
         '/api/visitors',
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-guest-access': accessKey,
-          },
+          headers,
           body: JSON.stringify({
             name: trimmed,
-            accessKey,
+            accessKey: accessKey || undefined,
             maxTouchPoints: navigator.maxTouchPoints || 0,
             screenWidth: window.screen?.width || window.innerWidth,
             screenHeight: window.screen?.height || window.innerHeight,
@@ -88,7 +101,7 @@ export function GuestWelcomeModal({
     >
       <div className="w-full max-w-md bg-[#1B1814] border border-[#D9B97E]/25 rounded-2xl p-6 sm:p-8 shadow-2xl">
         <p className="text-xs tracking-widest uppercase text-[#D9B97E] font-medium mb-2">
-          Recorrido de Invitado
+          Bienvenido al Museo
         </p>
         <h1
           id="guest-welcome-title"
@@ -137,7 +150,20 @@ export function GuestWelcomeModal({
           </button>
         </form>
 
-        <div className="mt-5 pt-4 border-t border-white/10 text-xs text-[#9C9284] space-y-1">
+        {showAdminOption && onAdminClick && (
+          <div className="mt-5 pt-4 border-t border-white/10">
+            <button
+              type="button"
+              onClick={onAdminClick}
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-[#D9B97E]/30 text-sm font-medium text-[#EAE2D3] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Lock className="w-4 h-4 text-[#D9B97E]" />
+              <span>Ingresar como Admin</span>
+            </button>
+          </div>
+        )}
+
+        <div className="mt-4 pt-3 border-t border-white/10 text-xs text-[#9C9284] space-y-1">
           <p>Móvil: usa el joystick izquierdo para caminar y desliza la pantalla para mirar.</p>
           <p>Laptop: teclas WASD o flechas para caminar y arrastra el mouse para mirar.</p>
         </div>
