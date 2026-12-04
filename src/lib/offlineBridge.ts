@@ -137,14 +137,14 @@ export function getStaticOrCachedMuseumState(): MuseumPublicState {
           ? cached.music
           : base.music,
       comments: mergedComments,
-      publicUrl: buildGuestInviteUrl(window.location.origin, getActiveOfflineGuestKey()),
+      publicUrl: `${window.location.origin}/`,
     };
   }
 
   return {
     ...base,
     comments: localComments,
-    publicUrl: buildGuestInviteUrl(window.location.origin, getActiveOfflineGuestKey()),
+    publicUrl: `${window.location.origin}/`,
   };
 }
 
@@ -304,10 +304,12 @@ export function updateLocalPasscode(newPasscode: string): void {
   window.localStorage.setItem(STORAGE_KEYS.passcode, newPasscode);
 }
 
-export async function generateClientQrBundle(
-  accessKey = getActiveOfflineGuestKey(),
-): Promise<{ guestUrl: string; qrDataUrl: string; guestAccessKey: string }> {
-  const guestUrl = buildGuestInviteUrl(window.location.origin, accessKey);
+export async function generateClientQrBundle(): Promise<{
+  guestUrl: string;
+  qrDataUrl: string;
+  guestAccessKey: string;
+}> {
+  const guestUrl = `${window.location.origin.replace(/\/+$/, '')}/`;
   const qrDataUrl = await QRCode.toDataURL(guestUrl, {
     width: 360,
     margin: 2,
@@ -316,5 +318,5 @@ export async function generateClientQrBundle(
       light: '#F7F4EE',
     },
   });
-  return { guestUrl, qrDataUrl, guestAccessKey: accessKey };
+  return { guestUrl, qrDataUrl, guestAccessKey: getActiveOfflineGuestKey() };
 }

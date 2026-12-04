@@ -10,7 +10,6 @@ import {
   MapPin,
   MessageSquare,
   Music,
-  QrCode,
   RefreshCw,
   Trash2,
   Upload,
@@ -152,7 +151,6 @@ export function AdminDashboard({
   // QR, Visitors & Comments state
   const [qrInfo, setQrInfo] = useState<{ guestUrl: string; qrDataUrl: string } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [regeneratingQr, setRegeneratingQr] = useState(false);
   const [visitors, setVisitors] = useState<VisitorRecord[]>([]);
   const [adminComments, setAdminComments] = useState<MuseumComment[]>(comments);
   const [loadingVisitors, setLoadingVisitors] = useState(false);
@@ -248,7 +246,15 @@ export function AdminDashboard({
 
       if (visRes.ok && isJsonContent(visRes)) {
         const vData = await visRes.json();
-        setVisitors(vData.visitors || []);
+        const serverVisitors = (vData.visitors || []) as VisitorRecord[];
+        const localVisitors = getLocalVisitors();
+        const merged = [...serverVisitors];
+        for (const lv of localVisitors) {
+          if (!merged.some((sv) => sv.name === lv.name && sv.enteredAt === lv.enteredAt)) {
+            merged.push(lv);
+          }
+        }
+        setVisitors(merged);
       } else {
         setVisitors(getLocalVisitors());
       }
@@ -522,34 +528,6 @@ export function AdminDashboard({
     }
   };
 
-  const handleRegenerateQr = async () => {
-    if (!adminToken) return;
-    setRegeneratingQr(true);
-    try {
-      if (!isOfflineAdminToken(adminToken)) {
-        const res = await fetchWithTimeout('/api/admin/qr/regenerate', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${adminToken}` },
-        });
-        if (res.status === 401) {
-          onLogout();
-          return;
-        }
-        if (res.ok && isJsonContent(res)) {
-          setQrInfo(await res.json());
-          return;
-        }
-      }
-      const localQr = await generateClientQrBundle();
-      setQrInfo({ guestUrl: localQr.guestUrl, qrDataUrl: localQr.qrDataUrl });
-    } catch {
-      const localQr = await generateClientQrBundle();
-      setQrInfo({ guestUrl: localQr.guestUrl, qrDataUrl: localQr.qrDataUrl });
-    } finally {
-      setRegeneratingQr(false);
-    }
-  };
-
   const handleClearVisitors = async () => {
     if (!adminToken) return;
     if (isOfflineAdminToken(adminToken)) {
@@ -679,8 +657,8 @@ export function AdminDashboard({
           </h2>
           <p className="text-sm text-[#B8AE9F] mt-1.5 leading-relaxed">
             {isSetup
-              ? 'Primera visita: define tu clave de acceso (por ejemplo 1234) para gestionar estantes, música, video y código QR.'
-              : 'Ingresa tu clave para editar los estantes, música de fondo, video de la Sala Negra y ver el registro QR.'}
+              ? 'Primera visita: define tu clave de acceso (por ejemplo 1234) para gestionar estantes, música, video e invitados.'
+              : 'Ingresa tu clave para editar los estantes, música de fondo, video de la Sala Negra y ver quién ingresó.'}
           </p>
 
           <form onSubmit={handleAuthSubmit} className="mt-5 space-y-4">
@@ -733,7 +711,7 @@ export function AdminDashboard({
     { id: 'shelves', label: 'Estantes', icon: ImageIcon },
     { id: 'cinema', label: 'Sala Negra', icon: Film },
     { id: 'music', label: 'Música', icon: Music },
-    { id: 'guests', label: 'QR e Invitados', icon: QrCode },
+    { id: 'guests', label: `Invitados (${visitors.length})`, icon: Users },
     { id: 'comments', label: `Comentarios (${adminComments.length})`, icon: MessageSquare },
   ];
 
@@ -1299,16 +1277,95 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* TAB 4: QR & GUEST REGISTRY */}
+          {/* TAB 4: REGISTERED GUESTS & GENERAL LINK */}
           {activeTab === 'guests' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-7 bg-[#12100E] border border-white/10 rounded-2xl p-5 flex flex-col">
+                <div className="flex items-center justify-between gap-3 mb-4">
+                  <div className="flex items-center gap-2">
+                    <Users className="w-5 h-5 text-[#D9B97E]" />
+                    <h3 className="font-serif text-2xl font-semibold text-[#F7F3EB]">
+                      Dispositivos e Invitados ({visitors.length})
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={fetchQrAndVisitors}
+                      aria-label="Actualizar lista de invitados"
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-[#EAE2D3] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${loadingVisitors ? 'animate-spin' : ''}`}
+                      />
+                      <span>Actualizar</span>
+                    </button>
+                    {visitors.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearVisitors}
+                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 text-xs text-rose-200 cursor-pointer"
+                      >
+                        Limpiar
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {offlineMode && (
+                  <p className="text-[11px] text-[#9C9284] mb-3 bg-[#1A1713] border border-white/10 rounded-lg px-3 py-2">
+                    Modo estático (sin servidor activo): detecta nombre y dispositivo en este navegador. Para recibir registros remotos desde otros celulares en tu laptop, se requiere servidor activo o base de datos en la nube.
+                  </p>
+                )}
+
+                {visitors.length === 0 ? (
+                  <div className="flex-1 flex items-center justify-center py-12 text-center text-sm text-[#9C9284]">
+                    Cuando alguien ingrese a tu página web y se registre con su nombre en la parte de invitado, su nombre y dispositivo exacto se detectarán y aparecerán aquí.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-white/10 overflow-y-auto museum-scroll max-h-[460px]">
+                    {visitors.map((v) => (
+                      <div
+                        key={v.id}
+                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#F7F3EB] truncate">
+                            {v.name}
+                          </p>
+                          <p className="text-xs text-[#D9B97E] truncate">
+                            {v.deviceName} · {v.category}
+                          </p>
+                          <p className="text-xs text-[#9C9284] truncate">
+                            {v.os} · {v.browser} · {v.screen}
+                          </p>
+                          {v.gpuRenderer && (
+                            <p className="text-[11px] text-[#787065] truncate">
+                              Hardware GPU: {v.gpuRenderer}
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-xs font-mono tabular-nums text-[#9C9284] shrink-0">
+                          {new Date(v.enteredAt).toLocaleString('es-ES', {
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="lg:col-span-5 bg-[#12100E] border border-white/10 rounded-2xl p-5 space-y-4">
                 <div>
                   <h3 className="font-serif text-2xl font-semibold text-[#F7F3EB]">
-                    Acceso QR para Invitados
+                    Página General del Museo
                   </h3>
                   <p className="text-xs text-[#B8AE9F] mt-1 leading-relaxed">
-                    Solo quienes tengan este código QR o enlace privado pueden entrar al museo. Su dispositivo exacto se registra aquí para ti sin mostrarse en la pantalla del invitado.
+                    Cualquier persona que ingrese a tu web general y escriba su nombre en la parte de invitado quedará detectada automáticamente (sin mostrarse al invitado).
                   </p>
                 </div>
 
@@ -1316,11 +1373,11 @@ export function AdminDashboard({
                   {qrInfo?.qrDataUrl ? (
                     <img
                       src={qrInfo.qrDataUrl}
-                      alt="Código QR para invitados del museo"
-                      className="w-52 h-52 object-contain"
+                      alt="Código QR de la página general del museo"
+                      className="w-48 h-48 object-contain"
                     />
                   ) : (
-                    <div className="w-52 h-52 flex items-center justify-center text-xs text-stone-600">
+                    <div className="w-48 h-48 flex items-center justify-center text-xs text-stone-600">
                       Generando código QR…
                     </div>
                   )}
@@ -1346,22 +1403,13 @@ export function AdminDashboard({
                       </button>
                       <a
                         href={qrInfo.qrDataUrl}
-                        download="museo-lumiere-qr.png"
+                        download="museo-lumiere-web-qr.png"
                         className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-[#F7F3EB] flex items-center justify-center gap-1.5"
                       >
                         <Download className="w-4 h-4" />
                         <span>Descargar QR</span>
                       </a>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleRegenerateQr}
-                      disabled={regeneratingQr}
-                      className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-[#CCC3B4] flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${regeneratingQr ? 'animate-spin' : ''}`} />
-                      <span>{regeneratingQr ? 'Generando nuevo enlace…' : 'Regenerar QR y Link Privado'}</span>
-                    </button>
                     <button
                       type="button"
                       onClick={() => onOpenGuestPreview(qrInfo.guestUrl)}
@@ -1404,79 +1452,6 @@ export function AdminDashboard({
                       <p className="text-xs text-[#D9B97E]">{passcodeMessage}</p>
                     )}
                   </form>
-                )}
-              </div>
-
-              <div className="lg:col-span-7 bg-[#12100E] border border-white/10 rounded-2xl p-5 flex flex-col">
-                <div className="flex items-center justify-between gap-3 mb-4">
-                  <div className="flex items-center gap-2">
-                    <Users className="w-5 h-5 text-[#D9B97E]" />
-                    <h3 className="font-serif text-2xl font-semibold text-[#F7F3EB]">
-                      Dispositivos e Invitados ({visitors.length})
-                    </h3>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={fetchQrAndVisitors}
-                      aria-label="Actualizar lista de invitados"
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-[#EAE2D3] flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${loadingVisitors ? 'animate-spin' : ''}`}
-                      />
-                      <span>Actualizar</span>
-                    </button>
-                    {visitors.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleClearVisitors}
-                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 text-xs text-rose-200 cursor-pointer"
-                      >
-                        Limpiar
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {visitors.length === 0 ? (
-                  <div className="flex-1 flex items-center justify-center py-12 text-center text-sm text-[#9C9284]">
-                    Cuando un invitado escanee el QR o ingrese por el link y escriba su nombre, su historial permanente y dispositivo exacto aparecerán aquí.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-white/10 overflow-y-auto museum-scroll max-h-[460px]">
-                    {visitors.map((v) => (
-                      <div
-                        key={v.id}
-                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#F7F3EB] truncate">
-                            {v.name}
-                          </p>
-                          <p className="text-xs text-[#D9B97E] truncate">
-                            {v.deviceName} · {v.category}
-                          </p>
-                          <p className="text-xs text-[#9C9284] truncate">
-                            {v.os} · {v.browser} · {v.screen}
-                          </p>
-                          {v.gpuRenderer && (
-                            <p className="text-[11px] text-[#787065] truncate">
-                              Hardware GPU: {v.gpuRenderer}
-                            </p>
-                          )}
-                        </div>
-                        <span className="text-xs font-mono tabular-nums text-[#9C9284] shrink-0">
-                          {new Date(v.enteredAt).toLocaleString('es-ES', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
                 )}
               </div>
             </div>

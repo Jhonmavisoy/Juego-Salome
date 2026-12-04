@@ -55,7 +55,7 @@ export function GuestWelcomeModal({
       };
       if (accessKey) {
         headers['x-guest-access'] = accessKey;
-      } else if (isRootEntry) {
+      } else {
         headers['x-root-public-entry'] = '1';
       }
 
@@ -101,7 +101,7 @@ export function GuestWelcomeModal({
     >
       <div className="w-full max-w-md bg-[#1B1814] border border-[#D9B97E]/25 rounded-2xl p-6 sm:p-8 shadow-2xl">
         <p className="text-xs tracking-widest uppercase text-[#D9B97E] font-medium mb-2">
-          Bienvenido al Museo
+          {isRootEntry ? 'Museo Interactivo 3D · Invitado' : 'Recorrido de Invitado'}
         </p>
         <h1
           id="guest-welcome-title"
@@ -119,7 +119,7 @@ export function GuestWelcomeModal({
               htmlFor="guest-name-input"
               className="block text-sm font-medium text-[#EAE2D3] mb-1.5"
             >
-              Ingresa tu nombre para iniciar
+              Ingresa tu nombre para registrarte e iniciar
             </label>
             <input
               id="guest-name-input"

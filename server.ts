@@ -417,16 +417,12 @@ function requireMuseumAccess(req: Request, res: Response, next: NextFunction): v
     return;
   }
   const guestKey = extractGuestAccessKey(req);
-  if (isValidGuestAccessKey(guestKey)) {
-    next();
-    return;
-  }
-  if (!guestKey && req.headers['x-root-public-entry'] === '1') {
+  if (!guestKey || isValidGuestAccessKey(guestKey) || req.headers['x-root-public-entry'] === '1') {
     next();
     return;
   }
   res.status(403).json({
-    error: 'Acceso privado. Ingresa con tu código QR, link de invitación o clave de administrador.',
+    error: 'Acceso privado. Ingresa con un enlace válido o clave de administrador.',
   });
 }
 
@@ -577,9 +573,7 @@ function toPublicState(req: Request, includeInviteUrl = false): MuseumPublicStat
     cinema: museumData.cinema,
     music: museumData.music,
     comments: toPublicComments(),
-    publicUrl: includeInviteUrl
-      ? buildGuestInviteUrl(origin, museumData.guestAccessKey)
-      : '',
+    publicUrl: includeInviteUrl ? `${origin.replace(/\/+$/, '')}/` : '',
   };
 }
 
@@ -789,11 +783,11 @@ async function startServer() {
     res.json({ token });
   });
 
-  // Admin: generate QR & secret invite link
+  // Admin: generate QR & general page link
   app.get('/api/admin/qr', requireAdmin, async (req: Request, res: Response) => {
     try {
       const origin = resolvePublicOrigin(req);
-      const guestUrl = buildGuestInviteUrl(origin, museumData.guestAccessKey);
+      const guestUrl = `${origin.replace(/\/+$/, '')}/`;
       const qrDataUrl = await QRCode.toDataURL(guestUrl, {
         width: 360,
         margin: 2,

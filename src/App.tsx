@@ -19,7 +19,6 @@ import { CommentsDrawer } from './components/CommentsDrawer';
 import { ExhibitLightbox } from './components/ExhibitLightbox';
 import { GuestWelcomeModal } from './components/GuestWelcomeModal';
 import { MobileJoystick } from './components/MobileJoystick';
-import { PrivateAccessGate } from './components/PrivateAccessGate';
 import { collectExactDeviceHints } from './lib/deviceDetect';
 import { appendMediaAccessParam } from './lib/museumLogic';
 import {
@@ -30,11 +29,9 @@ import {
   isJsonContent,
   isOfflineAdminToken,
   isServerlessHostDetected,
-  verifyGuestKeyOffline,
-  verifyOfflineOrServerAuthStatus,
+  setServerlessHostDetected,
 } from './lib/offlineBridge';
 import type {
-  AdminAuthStatus,
   MuseumComment,
   MuseumPublicState,
   ShelfExhibit,
@@ -69,10 +66,6 @@ export default function App() {
     readGuestAccessParam(),
   );
   const [autostart] = useState<boolean>(() => isAutostartFlag());
-
-  const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
-  const [accessChecked, setAccessChecked] = useState(false);
-  const [accessVerified, setAccessVerified] = useState(false);
 
   const [museum, setMuseum] = useState<MuseumPublicState>(() =>
     getStaticOrCachedMuseumState(),
@@ -131,78 +124,7 @@ export default function App() {
     return () => window.removeEventListener('resize', checkTouchOrMobile);
   }, []);
 
-  // Verify whether current session holds valid Admin auth or valid QR Guest Access Key (with serverless HTTPS fallback)
-  useEffect(() => {
-    let active = true;
-    const verifyAccess = async () => {
-      try {
-        const status = await verifyOfflineOrServerAuthStatus();
-        if (active) setAuthStatus(status);
-      } catch {
-        // Ignore status check transient issue
-      }
-
-      if (adminToken) {
-        if (active) {
-          setAccessVerified(true);
-          setAccessChecked(true);
-        }
-        return;
-      }
-
-      if (!guestMode) {
-        if (active) {
-          setAccessVerified(true);
-          setAccessChecked(true);
-        }
-        return;
-      }
-
-      if (guestMode && guestAccessKey) {
-        if (!isServerlessHostDetected()) {
-          try {
-            const res = await fetchWithTimeout(
-              `/api/access/verify?acceso=${encodeURIComponent(guestAccessKey)}`,
-              {},
-              3000,
-            );
-            if (isJsonContent(res)) {
-              if (active) {
-                setAccessVerified(res.ok);
-                setAccessChecked(true);
-              }
-              return;
-            }
-          } catch {
-            // Server unreachable -> verify against embedded static key
-          }
-        }
-        if (active) {
-          setAccessVerified(verifyGuestKeyOffline(guestAccessKey));
-          setAccessChecked(true);
-        }
-        return;
-      }
-
-      if (active) {
-        setAccessVerified(false);
-        setAccessChecked(true);
-        setLoading(false);
-      }
-    };
-
-    verifyAccess();
-    return () => {
-      active = false;
-    };
-  }, [adminToken, guestMode, guestAccessKey]);
-
-  const hasAccess = Boolean(adminToken || !guestMode || (guestAccessKey && accessVerified));
-
   const fetchMuseum = useCallback(async () => {
-    if (!adminToken && guestMode && !(guestAccessKey && accessVerified)) {
-      return;
-    }
     if (isOfflineAdminToken(adminToken) || isServerlessHostDetected()) {
       setMuseum(getStaticOrCachedMuseumState());
       setLoading(false);
@@ -215,7 +137,7 @@ export default function App() {
       }
       if (guestAccessKey) {
         headers['x-guest-access'] = guestAccessKey;
-      } else if (!guestMode) {
+      } else {
         headers['x-root-public-entry'] = '1';
       }
       const query = !adminToken && guestAccessKey
@@ -223,6 +145,7 @@ export default function App() {
         : '';
       const res = await fetchWithTimeout(`/api/museum${query}`, { headers }, 3500);
       if (isJsonContent(res)) {
+        setServerlessHostDetected(false);
         if (res.ok) {
           const serverAccessHeader = res.headers.get('x-museum-access');
           if (serverAccessHeader) {
@@ -231,25 +154,25 @@ export default function App() {
           const data = (await res.json()) as MuseumPublicState;
           setMuseum(data);
           cacheServerMuseumState(data);
-        } else if (res.status === 401 || res.status === 403) {
-          setAccessVerified(false);
+        } else {
+          setMuseum(getStaticOrCachedMuseumState());
         }
       } else {
+        setServerlessHostDetected(true);
         setMuseum(getStaticOrCachedMuseumState());
       }
     } catch {
       // Server offline / sleeping -> keep permanent /multimedia/ catalog
+      setServerlessHostDetected(true);
       setMuseum(getStaticOrCachedMuseumState());
     } finally {
       setLoading(false);
     }
-  }, [adminToken, guestMode, guestAccessKey, accessVerified]);
+  }, [adminToken, guestAccessKey]);
 
   useEffect(() => {
-    if (hasAccess) {
-      fetchMuseum();
-    }
-  }, [hasAccess, fetchMuseum]);
+    fetchMuseum();
+  }, [fetchMuseum]);
 
   // Append access parameter (?acceso=... or ?token=...) so <img>, <video>, <audio>, and WebGL textures load securely
   const authorizedMuseum = useMemo<MuseumPublicState>(() => {
@@ -308,7 +231,7 @@ export default function App() {
         }
         if (guestAccessKey) {
           headers['x-guest-access'] = guestAccessKey;
-        } else if (!guestMode) {
+        } else {
           headers['x-root-public-entry'] = '1';
         }
 
@@ -361,27 +284,13 @@ export default function App() {
   );
 
   // Sync URL navigation cleanly
-  const switchToGuestView = (inviteUrl?: string) => {
+  const switchToGuestView = () => {
     setAdminOpen(false);
     setGuestVisitor(null);
-    const target = inviteUrl || museum.publicUrl;
-    if (target) {
-      const parsed = new URL(target, window.location.origin);
-      const key = (parsed.searchParams.get('acceso') || '').trim();
-      if (key) {
-        setGuestAccessKey(key);
-        setAccessVerified(true);
-      }
-      setGuestMode(true);
-      window.history.pushState({}, '', parsed.toString());
-      return;
-    }
     setGuestMode(true);
     const url = new URL(window.location.href);
     url.searchParams.set('vista', 'invitado');
-    if (guestAccessKey) {
-      url.searchParams.set('acceso', guestAccessKey);
-    }
+    url.searchParams.delete('acceso');
     window.history.pushState({}, '', url.toString());
   };
 
@@ -456,30 +365,6 @@ export default function App() {
       ambientCinemaAudioRef.current = null;
     }
   }, [inBlackRoom, cinemaPlaying, authorizedMuseum.cinema.videoUrl]);
-
-  // Show loading screen briefly while verifying QR link key
-  if (!accessChecked) {
-    return (
-      <div className="w-full h-full bg-[#0E0C0A] text-[#D9B97E] flex items-center justify-center text-sm font-serif">
-        Verificando acceso al museo…
-      </div>
-    );
-  }
-
-  // Private Access Gate: block anyone without valid QR/invite key OR admin credentials
-  if (!hasAccess) {
-    return (
-      <PrivateAccessGate
-        isGuestAttempt={guestMode}
-        authStatus={authStatus}
-        onAdminAuthenticated={(token) => {
-          setAdminToken(token);
-          setGuestMode(false);
-          setAccessVerified(true);
-        }}
-      />
-    );
-  }
 
   const showGuestWelcome = !adminToken && !guestVisitor && !autostart && !adminOpen;
   const showJoystick = isTouchEnv || forceJoystick;
@@ -834,7 +719,7 @@ export default function App() {
             setAdminOpen(false);
           }}
           onMuseumUpdated={fetchMuseum}
-          onOpenGuestPreview={(guestUrl) => switchToGuestView(guestUrl)}
+          onOpenGuestPreview={() => switchToGuestView()}
           onClose={() => setAdminOpen(false)}
         />
       )}
