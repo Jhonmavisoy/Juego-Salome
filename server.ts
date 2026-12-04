@@ -641,9 +641,21 @@ async function startServer() {
     const screenHeight = Number(req.body?.screenHeight) || 0;
     const hints = buildServerClientHints(req);
     const parsedDevice = parseDeviceInfo(ua, maxTouchPoints, screenWidth, screenHeight, hints);
+    const nowIso = new Date().toISOString();
 
-    const record: VisitorRecord = {
-      id: crypto.randomUUID(),
+    const rawVisitId = typeof req.body?.visitId === 'string' ? req.body.visitId.trim() : '';
+    const visitId = /^[a-zA-Z0-9_-]{4,128}$/.test(rawVisitId)
+      ? rawVisitId
+      : crypto.randomUUID();
+    const rawSessionToken =
+      typeof req.body?.sessionToken === 'string' ? req.body.sessionToken.trim() : '';
+    const sessionToken = /^[a-zA-Z0-9_-]{16,128}$/.test(rawSessionToken)
+      ? rawSessionToken
+      : crypto.randomBytes(16).toString('hex');
+    const source = sanitizeText(req.body?.source, 120) || 'Web / QR';
+
+    const record: VisitorRecord & { sessionToken?: string } = {
+      id: visitId,
       name,
       deviceName: parsedDevice.deviceName,
       category: parsedDevice.category,
@@ -651,23 +663,68 @@ async function startServer() {
       browser: parsedDevice.browser,
       screen: parsedDevice.screen,
       gpuRenderer: parsedDevice.gpuRenderer,
-      enteredAt: new Date().toISOString(),
+      enteredAt: nowIso,
+      lastSeenAt: nowIso,
+      visitCount: 1,
+      source,
+      storageOrigin: 'server',
+      sessionToken,
     };
 
     museumData.visitors.unshift(record);
-    if (museumData.visitors.length > 1000) {
-      museumData.visitors = museumData.visitors.slice(0, 1000);
+    if (museumData.visitors.length > 5000) {
+      museumData.visitors = museumData.visitors.slice(0, 5000);
     }
     saveMuseumData(museumData);
 
-    // Return ONLY public visitor confirmation (name + id) to the guest screen — hide device telemetry!
+    // Return ONLY public visitor confirmation (name + id + sessionToken) — hide device telemetry!
     res.status(201).json({
       visitor: {
         id: record.id,
         name: record.name,
         enteredAt: record.enteredAt,
+        lastSeenAt: record.lastSeenAt,
+        visitCount: record.visitCount,
       },
+      sessionToken,
     });
+  });
+
+  // Guest heartbeat / QR reconnection timestamp updater (preserves original enteredAt forever)
+  app.post('/api/visitors/heartbeat', requireMuseumAccess, (req: Request, res: Response) => {
+    const visitorId = sanitizeText(req.body?.visitorId, 128);
+    const sessionToken = sanitizeText(req.body?.sessionToken, 128);
+    const isReconnect = Boolean(req.body?.isReconnect);
+    const source = sanitizeText(req.body?.source, 120);
+
+    if (!visitorId) {
+      res.status(400).json({ error: 'visitorId requerido.' });
+      return;
+    }
+
+    const idx = museumData.visitors.findIndex((v) => v.id === visitorId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Registro no encontrado.' });
+      return;
+    }
+
+    const stored = museumData.visitors[idx] as VisitorRecord & { sessionToken?: string };
+    if (stored.sessionToken && stored.sessionToken !== sessionToken) {
+      res.status(403).json({ error: 'Token de sesión inválido.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: VisitorRecord & { sessionToken?: string } = {
+      ...stored,
+      lastSeenAt: nowIso,
+      visitCount: isReconnect ? (stored.visitCount || 1) + 1 : stored.visitCount || 1,
+      source: isReconnect && source ? source : stored.source,
+    };
+    museumData.visitors[idx] = updated;
+    saveMuseumData(museumData);
+
+    res.json({ ok: true, lastSeenAt: nowIso, visitCount: updated.visitCount });
   });
 
   // Comments: guests and admin can leave optional comments anywhere in the museum or on any exhibit
@@ -1048,15 +1105,19 @@ async function startServer() {
     res.json({ music: museumData.music });
   });
 
-  // Admin: permanent visitor registry (with full exact device details)
+  // Admin: permanent visitor registry (with full exact device details & last connection)
   app.get('/api/admin/visitors', requireAdmin, (_req: Request, res: Response) => {
-    res.json({ visitors: museumData.visitors });
+    const publicAdminList = museumData.visitors.map((v) => {
+      const { sessionToken: _hidden, ...rest } = v as VisitorRecord & { sessionToken?: string };
+      return rest;
+    });
+    res.json({ visitors: publicAdminList });
   });
 
   app.delete('/api/admin/visitors', requireAdmin, (_req: Request, res: Response) => {
-    museumData.visitors = [];
-    saveMuseumData(museumData);
-    res.json({ visitors: [] });
+    res.status(403).json({
+      error: 'El historial de visitantes es permanente y no se puede borrar.',
+    });
   });
 
   // Admin: full comments list (including deviceName) + moderation delete

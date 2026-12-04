@@ -1,24 +1,40 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Check,
+  Clock,
+  Cloud,
   Copy,
   Download,
   ExternalLink,
   Film,
+  History,
   Image as ImageIcon,
   Lock,
   MapPin,
   MessageSquare,
   Music,
   RefreshCw,
+  Search,
+  ShieldCheck,
   Trash2,
   Upload,
-  Users,
   X,
 } from 'lucide-react';
-import { appendMediaAccessParam } from '../lib/museumLogic';
 import {
-  clearLocalVisitors,
+  ADMIN_ALLOWED_EMAIL,
+  isAuthorizedCloudAdmin,
+  onAdminAuthStateChanged,
+  signInAdminWithGoogle,
+  signOutAdminGoogle,
+  subscribeAdminCloudHistory,
+} from '../lib/firebaseHistory';
+import {
+  appendMediaAccessParam,
+  isVisitorRecentlyOnline,
+  mergeVisitorHistory,
+} from '../lib/museumLogic';
+import {
   deleteLocalComment,
   fetchWithTimeout,
   generateClientQrBundle,
@@ -152,6 +168,12 @@ export function AdminDashboard({
   const [qrInfo, setQrInfo] = useState<{ guestUrl: string; qrDataUrl: string } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [visitors, setVisitors] = useState<VisitorRecord[]>([]);
+  const [cloudVisitors, setCloudVisitors] = useState<VisitorRecord[]>([]);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudError, setCloudError] = useState('');
+  const [cloudConnecting, setCloudConnecting] = useState(false);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historySort, setHistorySort] = useState<'lastSeen' | 'entered'>('lastSeen');
   const [adminComments, setAdminComments] = useState<MuseumComment[]>(comments);
   const [loadingVisitors, setLoadingVisitors] = useState(false);
 
@@ -280,6 +302,80 @@ export function AdminDashboard({
       fetchQrAndVisitors();
     }
   }, [adminToken, activeTab, fetchQrAndVisitors]);
+
+  useEffect(() => {
+    const unsub = onAdminAuthStateChanged((user) => {
+      setCloudUser(user);
+      if (user && !isAuthorizedCloudAdmin(user)) {
+        setCloudError(
+          `Iniciaste sesión como ${user.email || 'otra cuenta'}, pero solo ${ADMIN_ALLOWED_EMAIL} tiene acceso al historial en la nube.`,
+        );
+      } else {
+        setCloudError('');
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!adminToken || !isAuthorizedCloudAdmin(cloudUser)) {
+      setCloudVisitors([]);
+      return;
+    }
+    const unsub = subscribeAdminCloudHistory(
+      (records) => {
+        setCloudVisitors(records);
+        setCloudError('');
+      },
+      (err) => {
+        setCloudError(
+          err.message.includes('permission')
+            ? `Permiso denegado en Firestore para esta cuenta. Usa ${ADMIN_ALLOWED_EMAIL}.`
+            : 'No se pudo sincronizar el historial de Firestore.',
+        );
+      },
+    );
+    return () => unsub();
+  }, [adminToken, cloudUser]);
+
+  const mergedVisitors = useMemo(() => {
+    const merged = mergeVisitorHistory(cloudVisitors, visitors, getLocalVisitors());
+    const q = historySearch.trim().toLowerCase();
+    const filtered = q
+      ? merged.filter(
+          (v) =>
+            v.name.toLowerCase().includes(q) ||
+            v.deviceName.toLowerCase().includes(q) ||
+            v.os.toLowerCase().includes(q),
+        )
+      : merged;
+    if (historySort === 'entered') {
+      return [...filtered].sort(
+        (a, b) =>
+          (Date.parse(b.enteredAt) || 0) - (Date.parse(a.enteredAt) || 0),
+      );
+    }
+    return filtered;
+  }, [cloudVisitors, visitors, historySearch, historySort]);
+
+  const handleConnectGoogleCloud = async () => {
+    setCloudConnecting(true);
+    setCloudError('');
+    try {
+      await signInAdminWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('unauthorized-domain')) {
+        setCloudError(
+          `Agrega "${window.location.hostname}" en Firebase Console > Authentication > Settings > Authorized domains para iniciar sesión desde este dominio.`,
+        );
+      } else if (!msg.includes('popup-closed-by-user')) {
+        setCloudError('No se pudo conectar la cuenta de Google para el historial.');
+      }
+    } finally {
+      setCloudConnecting(false);
+    }
+  };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -528,27 +624,6 @@ export function AdminDashboard({
     }
   };
 
-  const handleClearVisitors = async () => {
-    if (!adminToken) return;
-    if (isOfflineAdminToken(adminToken)) {
-      clearLocalVisitors();
-      setVisitors([]);
-      return;
-    }
-    try {
-      const res = await fetchWithTimeout('/api/admin/visitors', {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (res.ok && isJsonContent(res)) {
-        setVisitors([]);
-      }
-    } catch {
-      clearLocalVisitors();
-      setVisitors([]);
-    }
-  };
-
   const handleDeleteComment = async (id: string) => {
     if (!adminToken) return;
     if (isOfflineAdminToken(adminToken)) {
@@ -711,7 +786,7 @@ export function AdminDashboard({
     { id: 'shelves', label: 'Estantes', icon: ImageIcon },
     { id: 'cinema', label: 'Sala Negra', icon: Film },
     { id: 'music', label: 'Música', icon: Music },
-    { id: 'guests', label: `Invitados (${visitors.length})`, icon: Users },
+    { id: 'guests', label: `Historial (${mergedVisitors.length})`, icon: History },
     { id: 'comments', label: `Comentarios (${adminComments.length})`, icon: MessageSquare },
   ];
 
@@ -1277,84 +1352,179 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* TAB 4: REGISTERED GUESTS & GENERAL LINK */}
+          {/* TAB 4: PERMANENT VISITOR HISTORY & GENERAL LINK */}
           {activeTab === 'guests' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-7 bg-[#12100E] border border-white/10 rounded-2xl p-5 flex flex-col">
-                <div className="flex items-center justify-between gap-3 mb-4">
+              <div className="lg:col-span-7 bg-[#12100E] border border-white/10 rounded-2xl p-5 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <Users className="w-5 h-5 text-[#D9B97E]" />
+                    <History className="w-5 h-5 text-[#D9B97E]" />
                     <h3 className="font-serif text-2xl font-semibold text-[#F7F3EB]">
-                      Dispositivos e Invitados ({visitors.length})
+                      Historial Permanente ({mergedVisitors.length})
                     </h3>
                   </div>
                   <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-950/50 border border-emerald-500/30 text-[11px] font-medium text-emerald-300 flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Protegido · Nunca se borra</span>
+                    </span>
                     <button
                       type="button"
                       onClick={fetchQrAndVisitors}
-                      aria-label="Actualizar lista de invitados"
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-[#EAE2D3] flex items-center gap-1.5 cursor-pointer"
+                      aria-label="Actualizar historial de invitados"
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-[#EAE2D3] flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${loadingVisitors ? 'animate-spin' : ''}`}
                       />
                       <span>Actualizar</span>
                     </button>
-                    {visitors.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleClearVisitors}
-                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 text-xs text-rose-200 cursor-pointer"
-                      >
-                        Limpiar
-                      </button>
-                    )}
                   </div>
                 </div>
 
-                {offlineMode && (
-                  <p className="text-[11px] text-[#9C9284] mb-3 bg-[#1A1713] border border-white/10 rounded-lg px-3 py-2">
-                    Modo estático (sin servidor activo): detecta nombre y dispositivo en este navegador. Para recibir registros remotos desde otros celulares en tu laptop, se requiere servidor activo o base de datos en la nube.
+                {/* Cloud Firestore Sync Banner (allows seeing all phones & QR scans on https://juego-salome.vercel.app/) */}
+                <div className="rounded-xl bg-[#1A1713] border border-[#D9B97E]/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <Cloud className="w-4 h-4 text-[#D9B97E] shrink-0" />
+                    <div className="min-w-0">
+                      {isAuthorizedCloudAdmin(cloudUser) ? (
+                        <p className="text-xs text-[#EAE2D3] truncate">
+                          Sincronizado en la nube ({cloudUser?.email}) · {cloudVisitors.length} en Firestore
+                        </p>
+                      ) : (
+                        <p className="text-xs text-[#B8AE9F]">
+                          Conecta tu cuenta Google (<span className="text-[#D9B97E]">{ADMIN_ALLOWED_EMAIL}</span>) para ver en vivo el historial guardado desde otros celulares en HTTPS.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {isAuthorizedCloudAdmin(cloudUser) ? (
+                    <button
+                      type="button"
+                      onClick={() => void signOutAdminGoogle()}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-[#CCC3B4] cursor-pointer shrink-0"
+                    >
+                      Desconectar Google
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={cloudConnecting}
+                      onClick={handleConnectGoogleCloud}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#D9B97E] hover:bg-[#E4C792] disabled:opacity-60 text-[#14110E] text-xs font-semibold cursor-pointer shrink-0"
+                    >
+                      {cloudConnecting ? 'Conectando…' : 'Conectar Nube Google'}
+                    </button>
+                  )}
+                </div>
+
+                {cloudError && (
+                  <p role="alert" className="text-xs text-rose-300 bg-rose-950/40 border border-rose-500/30 rounded-lg px-3 py-2">
+                    {cloudError}
                   </p>
                 )}
 
-                {visitors.length === 0 ? (
+                {/* Search & Sort Controls */}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-[#9C9284] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                      placeholder="Buscar por nombre o dispositivo…"
+                      aria-label="Buscar en el historial de invitados"
+                      className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl bg-[#1A1713] border border-white/10 text-xs text-[#F7F3EB] placeholder:text-[#787065] focus:outline-none focus:border-[#D9B97E]"
+                    />
+                  </div>
+                  <select
+                    aria-label="Ordenar historial"
+                    value={historySort}
+                    onChange={(e) =>
+                      setHistorySort(e.target.value === 'entered' ? 'entered' : 'lastSeen')
+                    }
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A1713] border border-white/10 text-xs text-[#EAE2D3] focus:outline-none focus:border-[#D9B97E]"
+                  >
+                    <option value="lastSeen">Ordenar: Última conexión</option>
+                    <option value="entered">Ordenar: Primer ingreso</option>
+                  </select>
+                </div>
+
+                {mergedVisitors.length === 0 ? (
                   <div className="flex-1 flex items-center justify-center py-12 text-center text-sm text-[#9C9284]">
-                    Cuando alguien ingrese a tu página web y se registre con su nombre en la parte de invitado, su nombre y dispositivo exacto se detectarán y aparecerán aquí.
+                    Cuando alguien escanee el QR o ingrese a tu web y escriba su nombre, quedará guardado aquí de forma permanente con fecha, dispositivo y última conexión.
                   </div>
                 ) : (
                   <div className="divide-y divide-white/10 overflow-y-auto museum-scroll max-h-[460px]">
-                    {visitors.map((v) => (
-                      <div
-                        key={v.id}
-                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#F7F3EB] truncate">
-                            {v.name}
-                          </p>
-                          <p className="text-xs text-[#D9B97E] truncate">
-                            {v.deviceName} · {v.category}
-                          </p>
-                          <p className="text-xs text-[#9C9284] truncate">
-                            {v.os} · {v.browser} · {v.screen}
-                          </p>
-                          {v.gpuRenderer && (
-                            <p className="text-[11px] text-[#787065] truncate">
-                              Hardware GPU: {v.gpuRenderer}
+                    {mergedVisitors.map((v) => {
+                      const online = isVisitorRecentlyOnline(v.lastSeenAt || v.enteredAt);
+                      const lastSeenDate = new Date(v.lastSeenAt || v.enteredAt);
+                      const enteredDate = new Date(v.enteredAt);
+                      return (
+                        <div
+                          key={v.id}
+                          className="py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold text-[#F7F3EB] truncate">
+                                {v.name}
+                              </p>
+                              {online && (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-950/70 border border-emerald-500/40 text-[10px] font-medium text-emerald-300">
+                                  En línea
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded-md bg-white/5 text-[10px] font-mono text-[#CCC3B4]">
+                                {v.visitCount || 1}{' '}
+                                {(v.visitCount || 1) === 1 ? 'ingreso' : 'ingresos'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#D9B97E] truncate">
+                              {v.deviceName} · {v.category}
                             </p>
-                          )}
+                            <p className="text-xs text-[#9C9284] truncate">
+                              {v.os} · {v.browser} · {v.screen}
+                            </p>
+                            {v.gpuRenderer && (
+                              <p className="text-[11px] text-[#787065] truncate">
+                                Hardware GPU: {v.gpuRenderer}
+                              </p>
+                            )}
+                            {v.source && (
+                              <p className="text-[11px] text-[#787065] truncate">
+                                Origen: {v.source}
+                              </p>
+                            )}
+                          </div>
+                          <div className="text-left sm:text-right shrink-0 space-y-1">
+                            <div className="text-[11px] font-mono tabular-nums text-[#D9B97E] flex sm:justify-end items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              <span>
+                                Última:{' '}
+                                {lastSeenDate.toLocaleString('es-ES', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  second: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono tabular-nums text-[#9C9284]">
+                              Registro:{' '}
+                              {enteredDate.toLocaleString('es-ES', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </div>
                         </div>
-                        <span className="text-xs font-mono tabular-nums text-[#9C9284] shrink-0">
-                          {new Date(v.enteredAt).toLocaleString('es-ES', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1365,7 +1535,7 @@ export function AdminDashboard({
                     Página General del Museo
                   </h3>
                   <p className="text-xs text-[#B8AE9F] mt-1 leading-relaxed">
-                    Cualquier persona que ingrese a tu web general y escriba su nombre en la parte de invitado quedará detectada automáticamente (sin mostrarse al invitado).
+                    Cualquier invitado que entre desde tu enlace HTTPS o escaneando tu QR (<span className="text-[#D9B97E]">qr.codes/5VJoI8</span>) y escriba su nombre quedará guardado permanentemente con su última hora de conexión.
                   </p>
                 </div>
 

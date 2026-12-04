@@ -229,6 +229,7 @@ export async function loginAdminWithFallback(
 export function registerVisitorLocally(
   name: string,
   hints: DeviceClientHints,
+  options?: { id?: string; source?: string },
 ): VisitorRecord {
   const parsed = parseDeviceInfo(
     navigator.userAgent || '',
@@ -237,8 +238,9 @@ export function registerVisitorLocally(
     window.screen?.height || window.innerHeight,
     hints,
   );
+  const nowIso = new Date().toISOString();
   const record: VisitorRecord = {
-    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: options?.id || `local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     name: sanitizeText(name, 60) || 'Visitante',
     deviceName: parsed.deviceName,
     category: parsed.category,
@@ -246,13 +248,38 @@ export function registerVisitorLocally(
     browser: parsed.browser,
     screen: parsed.screen,
     gpuRenderer: parsed.gpuRenderer,
-    enteredAt: new Date().toISOString(),
+    enteredAt: nowIso,
+    lastSeenAt: nowIso,
+    visitCount: 1,
+    source: sanitizeText(options?.source || `Web / QR (${window.location.host})`, 120),
+    storageOrigin: 'local',
   };
 
   const existing = getLocalVisitors();
   existing.unshift(record);
-  writeLocalJson(STORAGE_KEYS.visitors, existing.slice(0, 500));
+  writeLocalJson(STORAGE_KEYS.visitors, existing.slice(0, 2000));
   return record;
+}
+
+export function updateLocalVisitorLastSeen(
+  visitorId: string,
+  isReconnect = false,
+  source?: string,
+): void {
+  if (!visitorId) return;
+  const existing = getLocalVisitors();
+  const idx = existing.findIndex((v) => v.id === visitorId);
+  if (idx === -1) return;
+  const current = existing[idx];
+  existing[idx] = {
+    ...current,
+    lastSeenAt: new Date().toISOString(),
+    visitCount: isReconnect
+      ? (current.visitCount || 1) + 1
+      : current.visitCount || 1,
+    source: isReconnect && source ? sanitizeText(source, 120) : current.source,
+  };
+  writeLocalJson(STORAGE_KEYS.visitors, existing);
 }
 
 export function addCommentLocally(payload: {
@@ -294,10 +321,6 @@ export function deleteLocalComment(id: string): MuseumComment[] {
   const next = getLocalComments(true).filter((c) => c.id !== id);
   writeLocalJson(STORAGE_KEYS.comments, next);
   return next;
-}
-
-export function clearLocalVisitors(): void {
-  writeLocalJson(STORAGE_KEYS.visitors, []);
 }
 
 export function updateLocalPasscode(newPasscode: string): void {

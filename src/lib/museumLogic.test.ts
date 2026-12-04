@@ -10,6 +10,8 @@ import {
   clampPlayerPosition,
   getNextTrackIndex,
   isInsideBlackRoom,
+  isVisitorRecentlyOnline,
+  mergeVisitorHistory,
   parseDeviceInfo,
   sanitizeText,
 } from './museumLogic.ts';
@@ -155,4 +157,66 @@ test('staticCatalog maps all 13 curated shelves, cinema, and music to permanent 
     fallback.publicUrl,
     'https://museo.example.com/?vista=invitado&acceso=rXH7bbpft4zp',
   );
+});
+
+test('mergeVisitorHistory preserves earliest entry, latest connection time, highest visitCount, and sorts by recent connection', () => {
+  const local = [
+    {
+      id: 'vis_1',
+      name: 'Salomé',
+      deviceName: 'Apple iPhone 15 Pro',
+      category: 'Móvil' as const,
+      os: 'iOS',
+      browser: 'Safari',
+      screen: '393×852',
+      enteredAt: '2026-12-04T10:00:00.000Z',
+      lastSeenAt: '2026-12-04T10:02:00.000Z',
+      visitCount: 1,
+      storageOrigin: 'local' as const,
+    },
+  ];
+  const cloud = [
+    {
+      id: 'vis_1',
+      name: 'Salomé',
+      deviceName: 'Apple iPhone 15 Pro',
+      category: 'Móvil' as const,
+      os: 'iOS',
+      browser: 'Safari',
+      screen: '393×852',
+      enteredAt: '2026-12-04T10:00:05.000Z',
+      lastSeenAt: '2026-12-04T12:15:00.000Z',
+      visitCount: 3,
+      storageOrigin: 'cloud' as const,
+    },
+    {
+      id: 'vis_2',
+      name: 'Camila',
+      deviceName: 'Samsung Galaxy S24 Ultra',
+      category: 'Móvil' as const,
+      os: 'Android 14',
+      browser: 'Chrome',
+      screen: '412×915',
+      enteredAt: '2026-12-04T11:00:00.000Z',
+      lastSeenAt: '2026-12-04T11:05:00.000Z',
+      visitCount: 1,
+      storageOrigin: 'cloud' as const,
+    },
+  ];
+
+  const merged = mergeVisitorHistory(cloud, local);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].id, 'vis_1');
+  assert.equal(merged[0].enteredAt, '2026-12-04T10:00:00.000Z');
+  assert.equal(merged[0].lastSeenAt, '2026-12-04T12:15:00.000Z');
+  assert.equal(merged[0].visitCount, 3);
+  assert.equal(merged[0].storageOrigin, 'cloud');
+  assert.equal(merged[1].id, 'vis_2');
+});
+
+test('isVisitorRecentlyOnline detects active sessions within 2 minutes', () => {
+  const now = Date.parse('2026-12-04T12:00:00.000Z');
+  assert.equal(isVisitorRecentlyOnline('2026-12-04T11:59:10.000Z', now), true);
+  assert.equal(isVisitorRecentlyOnline('2026-12-04T11:55:00.000Z', now), false);
+  assert.equal(isVisitorRecentlyOnline(undefined, now), false);
 });

@@ -1,0 +1,100 @@
+{
+  "entities": {
+    "VisitHistoryEntry": {
+      "title": "VisitHistoryEntry",
+      "description": "Permanent, non-deletable record of a guest who entered the museum, including detected hardware and last connection timestamp.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name entered by the guest on welcome screen.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "deviceName": {
+          "type": "string",
+          "description": "Detected phone or laptop model.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "description": "Device category such as Móvil, Tablet, or Laptop / Escritorio.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "os": {
+          "type": "string",
+          "description": "Operating system and version.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "browser": {
+          "type": "string",
+          "description": "Browser name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "screen": {
+          "type": "string",
+          "description": "Screen resolution.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "gpuRenderer": {
+          "type": "string",
+          "description": "Optional WebGL GPU renderer string.",
+          "maxLength": 120
+        },
+        "sessionToken": {
+          "type": "string",
+          "description": "Browser-held opaque token matching ^[a-zA-Z0-9_\\-]+$ to authorize heartbeat updates to lastSeenAt.",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "source": {
+          "type": "string",
+          "description": "Origin URL or QR entry context.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "visitCount": {
+          "type": "integer",
+          "description": "Total number of visits/reconnections recorded from this guest session."
+        },
+        "enteredAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable first entry timestamp (server timestamp)."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Most recent connection or heartbeat timestamp (server timestamp)."
+        }
+      },
+      "required": [
+        "name",
+        "deviceName",
+        "category",
+        "os",
+        "browser",
+        "screen",
+        "sessionToken",
+        "source",
+        "visitCount",
+        "enteredAt",
+        "lastSeenAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/visit_history/{visitId}": {
+      "schema": {
+        "$ref": "#/entities/VisitHistoryEntry"
+      },
+      "description": "Permanent append-and-heartbeat guest visit log. Never deletable; readable only by authenticated admin."
+    }
+  }
+}

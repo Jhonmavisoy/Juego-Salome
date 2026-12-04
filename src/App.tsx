@@ -20,6 +20,11 @@ import { ExhibitLightbox } from './components/ExhibitLightbox';
 import { GuestWelcomeModal } from './components/GuestWelcomeModal';
 import { MobileJoystick } from './components/MobileJoystick';
 import { collectExactDeviceHints } from './lib/deviceDetect';
+import {
+  detectEntrySourceLabel,
+  getSavedGuestSession,
+  refreshCloudVisitHeartbeat,
+} from './lib/firebaseHistory';
 import { appendMediaAccessParam } from './lib/museumLogic';
 import {
   addCommentLocally,
@@ -30,6 +35,7 @@ import {
   isOfflineAdminToken,
   isServerlessHostDetected,
   setServerlessHostDetected,
+  updateLocalVisitorLastSeen,
 } from './lib/offlineBridge';
 import type {
   MuseumComment,
@@ -173,6 +179,99 @@ export default function App() {
   useEffect(() => {
     fetchMuseum();
   }, [fetchMuseum]);
+
+  // Whenever someone scans the QR / opens the website again, update their last connection time immediately
+  const reconnectSentRef = useRef(false);
+  useEffect(() => {
+    if (reconnectSentRef.current) return;
+    reconnectSentRef.current = true;
+    const saved = getSavedGuestSession();
+    if (!saved) return;
+
+    const source = detectEntrySourceLabel();
+    updateLocalVisitorLastSeen(saved.visitId, true, source);
+    void refreshCloudVisitHeartbeat(
+      saved.visitId,
+      saved.sessionToken,
+      true,
+      source,
+    );
+
+    if (!isServerlessHostDetected()) {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (guestAccessKey) headers['x-guest-access'] = guestAccessKey;
+      else headers['x-root-public-entry'] = '1';
+
+      void fetchWithTimeout(
+        '/api/visitors/heartbeat',
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            visitorId: saved.visitId,
+            sessionToken: saved.sessionToken,
+            isReconnect: true,
+            source,
+          }),
+        },
+        2500,
+      ).catch(() => {});
+    }
+  }, [guestAccessKey]);
+
+  // Active heartbeat every 30s while the registered guest is browsing so Admin always sees exact lastSeenAt
+  useEffect(() => {
+    if (!guestVisitor) return;
+    const sendHeartbeat = () => {
+      const saved = getSavedGuestSession();
+      const targetId = saved?.visitId || guestVisitor.id;
+      const targetToken = saved?.sessionToken || '';
+      if (!targetId) return;
+
+      updateLocalVisitorLastSeen(targetId, false);
+      if (saved) {
+        void refreshCloudVisitHeartbeat(
+          saved.visitId,
+          saved.sessionToken,
+          false,
+        );
+      }
+
+      if (!isServerlessHostDetected()) {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (guestAccessKey) headers['x-guest-access'] = guestAccessKey;
+        else headers['x-root-public-entry'] = '1';
+
+        void fetchWithTimeout(
+          '/api/visitors/heartbeat',
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              visitorId: targetId,
+              sessionToken: targetToken,
+              isReconnect: false,
+            }),
+          },
+          2500,
+        ).catch(() => {});
+      }
+    };
+
+    const interval = window.setInterval(sendHeartbeat, 30_000);
+    const onVisibility = () => {
+      sendHeartbeat();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [guestVisitor, guestAccessKey]);
 
   // Append access parameter (?acceso=... or ?token=...) so <img>, <video>, <audio>, and WebGL textures load securely
   const authorizedMuseum = useMemo<MuseumPublicState>(() => {

@@ -1,0 +1,110 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'jhonmavisoy12@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidVisitEntry(data) {
+      return data.keys().hasAll([
+        'name',
+        'deviceName',
+        'category',
+        'os',
+        'browser',
+        'screen',
+        'sessionToken',
+        'source',
+        'visitCount',
+        'enteredAt',
+        'lastSeenAt'
+      ])
+      && data.keys().hasOnly([
+        'name',
+        'deviceName',
+        'category',
+        'os',
+        'browser',
+        'screen',
+        'gpuRenderer',
+        'sessionToken',
+        'source',
+        'visitCount',
+        'enteredAt',
+        'lastSeenAt'
+      ])
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+      && data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120
+      && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+      && data.os is string && data.os.size() >= 1 && data.os.size() <= 50
+      && data.browser is string && data.browser.size() >= 1 && data.browser.size() <= 50
+      && data.screen is string && data.screen.size() >= 1 && data.screen.size() <= 40
+      && (!('gpuRenderer' in data) || (data.gpuRenderer is string && data.gpuRenderer.size() <= 120))
+      && data.sessionToken is string && data.sessionToken.size() >= 16 && data.sessionToken.size() <= 128 && data.sessionToken.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.source is string && data.source.size() >= 1 && data.source.size() <= 120
+      && data.visitCount is int && data.visitCount >= 1 && data.visitCount <= 100000
+      && data.enteredAt is timestamp
+      && data.lastSeenAt is timestamp;
+    }
+
+    match /visit_history/{visitId} {
+      // Only verified Admin can inspect the visitor history & device hardware logs
+      allow get: if isValidId(visitId) && isAdmin();
+      allow list: if isAdmin();
+
+      // Any guest opening via QR/link may register a brand-new immutable entry
+      allow create: if isValidId(visitId)
+        && isValidVisitEntry(incoming())
+        && incoming().visitCount == 1
+        && incoming().enteredAt == request.time
+        && incoming().lastSeenAt == request.time;
+
+      // Only the owning guest session (holding matching sessionToken) can refresh lastSeenAt / visitCount
+      allow update: if isValidId(visitId)
+        && isValidVisitEntry(incoming())
+        && incoming().name == existing().name
+        && incoming().deviceName == existing().deviceName
+        && incoming().category == existing().category
+        && incoming().os == existing().os
+        && incoming().browser == existing().browser
+        && incoming().screen == existing().screen
+        && incoming().enteredAt == existing().enteredAt
+        && incoming().sessionToken == existing().sessionToken
+        && incoming().lastSeenAt == request.time
+        && (
+          (incoming().diff(existing()).affectedKeys().hasOnly(['lastSeenAt'])
+            && incoming().visitCount == existing().visitCount)
+          ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['lastSeenAt', 'visitCount', 'source'])
+            && incoming().visitCount == existing().visitCount + 1)
+        );
+
+      // History is strictly permanent and can never be deleted
+      allow delete: if false;
+    }
+  }
+}

@@ -416,3 +416,75 @@ export function parseDeviceInfo(
     gpuRenderer: gpu || undefined,
   };
 }
+
+export function isVisitorRecentlyOnline(
+  lastSeenAt: string | undefined,
+  nowMs = Date.now(),
+  thresholdMs = 120_000,
+): boolean {
+  if (!lastSeenAt) return false;
+  const parsed = Date.parse(lastSeenAt);
+  if (!Number.isFinite(parsed)) return false;
+  return nowMs - parsed <= thresholdMs && nowMs - parsed >= -30_000;
+}
+
+export function mergeVisitorHistory(
+  ...sources: Array<Array<{
+    id: string;
+    name: string;
+    deviceName: string;
+    category: 'Móvil' | 'Tablet' | 'Laptop / Escritorio';
+    os: string;
+    browser: string;
+    screen: string;
+    gpuRenderer?: string;
+    enteredAt: string;
+    lastSeenAt?: string;
+    visitCount?: number;
+    source?: string;
+    storageOrigin?: 'cloud' | 'server' | 'local';
+  }>>
+) {
+  const byId = new Map<string, (typeof sources)[number][number]>();
+
+  for (const list of sources) {
+    for (const item of list) {
+      const key = item.id || `${item.name}::${item.enteredAt}`;
+      const existing = byId.get(key);
+      if (!existing) {
+        byId.set(key, {
+          ...item,
+          lastSeenAt: item.lastSeenAt || item.enteredAt,
+          visitCount: item.visitCount && item.visitCount > 0 ? item.visitCount : 1,
+        });
+        continue;
+      }
+
+      const prevLast = Date.parse(existing.lastSeenAt || existing.enteredAt) || 0;
+      const nextLast = Date.parse(item.lastSeenAt || item.enteredAt) || 0;
+      const prevEntered = Date.parse(existing.enteredAt) || Number.MAX_SAFE_INTEGER;
+      const nextEntered = Date.parse(item.enteredAt) || Number.MAX_SAFE_INTEGER;
+
+      byId.set(key, {
+        ...existing,
+        ...item,
+        enteredAt: nextEntered < prevEntered ? item.enteredAt : existing.enteredAt,
+        lastSeenAt:
+          nextLast >= prevLast
+            ? item.lastSeenAt || item.enteredAt
+            : existing.lastSeenAt || existing.enteredAt,
+        visitCount: Math.max(existing.visitCount || 1, item.visitCount || 1),
+        storageOrigin:
+          existing.storageOrigin === 'cloud' || item.storageOrigin === 'cloud'
+            ? 'cloud'
+            : item.storageOrigin || existing.storageOrigin,
+      });
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) => {
+    const tA = Date.parse(a.lastSeenAt || a.enteredAt) || 0;
+    const tB = Date.parse(b.lastSeenAt || b.enteredAt) || 0;
+    return tB - tA;
+  });
+}

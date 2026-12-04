@@ -60,6 +60,10 @@ export interface VisitorRecord {
   screen: string;
   gpuRenderer?: string;
   enteredAt: string;
+  lastSeenAt?: string;
+  visitCount?: number;
+  source?: string;
+  storageOrigin?: 'cloud' | 'server' | 'local';
 }
 
 export interface MuseumComment {
